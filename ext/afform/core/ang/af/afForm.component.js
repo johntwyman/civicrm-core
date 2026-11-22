@@ -234,104 +234,119 @@
         );
       }
 
-      // Handle the logic for conditional fields
-      this.checkConditions = function(conditions, op) {
-        op = op || 'AND';
-        // OR and AND have the opposite behavior so the logic is inverted
-        // NOT works identically to OR but gets flipped at the end
-        let ret = op === 'AND',
-          flip = !ret;
-        (conditions || []).forEach((clause) => {
-          // Recurse into nested group
-          if (Array.isArray(clause[1])) {
-            if (ctrl.checkConditions(clause[1], clause[0]) === flip) {
-              ret = flip;
-            }
-          } else {
-            // Angular can't handle expressions with quotes inside brackets, so they are omitted
-            // Here we add them back to make valid js
-            if (typeof clause[0] === 'string' && clause[0].charAt(0) !== '"') {
-              clause[0] = clause[0].replace(/\[([^'"])/g, "['$1").replace(/([^'"])]/g, "$1']");
-            }
-            let parser1 = $parse(clause[0]);
-            let parser2 = $parse(clause[2]);
-            let result = compareConditions(parser1(data), clause[1], parser2(data));
-            if (result === flip) {
-              ret = flip;
-            }
-          }
-        });
-        return op === 'NOT' ? !ret : ret;
+      this.evaluateExpression = (expression) => {
+        if (Array.isArray(expression)) {
+          return this.evaluateBooleanExpression(expression);
+        }
+        throw new Error('Unsupported expression, expected boolean array');
       };
 
-      function compareConditions(val1, op, val2) {
-        const yes = (op !== '!=' && !op.includes('NOT '));
+      // Handle the logic for conditional arrays
+      this.evaluateBooleanExpression = (conditions) => {
+        if (conditions.every(Array.isArray)) {
+          // implicit AND => run as explicit AND
+          return this.evaluateBooleanExpression(['AND', conditions]);
+        }
+        if (conditions[0] === 'AND') {
+          return conditions[1].every((subcondition) => this.evaluateBooleanExpression(subcondition));
+        }
+        if (conditions[0] === 'OR') {
+          return conditions[1].some((subcondition) => this.evaluateBooleanExpression(subcondition));
+        }
+        if (conditions[0] === 'NOT') {
+          return conditions[1].every((subcondition) => !this.evaluateBooleanExpression(subcondition));
+        }
+        return compareValues(this.getTokenValue(conditions[0]), conditions[1], conditions[2]);
+      };
 
+      /**
+       * Clientside implementation of ArrayQueryActionTrait::compareValues
+       *
+       * @see ArrayQueryActionTrait::compareValues
+       * @todo this has stricter type comparison than PHP function - bring into line
+       *
+       * @param {mixed} value
+       * @param {string} op
+       * @param {mixed} expected
+       * @returns boolean
+       */
+      const compareValues = (value, op, expected) => {
         switch (op) {
           case '=':
-          case '!=':
           // Legacy operator, changed to '=', but may still exist on older forms.
           case '==':
             // Case-insensitive string comparisons
-            if (typeof val1 === 'string') {
-              val1 = val1.toLowerCase();
+            if (typeof value === 'string') {
+              value = value.toLowerCase();
             }
-            if (typeof val2 === 'string') {
-              val2 = val2.toLowerCase();
+            if (typeof expected === 'string') {
+              expected = expected.toLowerCase();
             }
-            return angular.equals(val1, val2) === yes;
+            return angular.equals(value, expected);
+
+          case '!=':
+            return !compareValues(value, '=', expected);
 
           case '>':
-            return val1 > val2;
+            return value > expected;
 
           case '<':
-            return val1 < val2;
+            return value < expected;
 
           case '>=':
-            return val1 >= val2;
+            return value >= expected;
 
           case '<=':
-            return val1 <= val2;
+            return value <= expected;
 
           case 'IS EMPTY':
-            return !val1;
+            return !value;
 
           case 'IS NOT EMPTY':
-            return !!val1;
+            return !compareValues(value, 'IS EMPTY', expected);
 
           case 'CONTAINS':
-          case 'NOT CONTAINS':
-            if (Array.isArray(val1)) {
-              return val1.includes(val2) === yes;
-            } else if (typeof val1 === 'string' && typeof val2 === 'string') {
-              return val1.toLowerCase().includes(val2.toLowerCase()) === yes;
+            if (Array.isArray(value)) {
+              return value.includes(expected);
             }
-            return angular.equals(val1, val2) === yes;
+            else if (typeof value === 'string' && typeof expected === 'string') {
+              return value.toLowerCase().includes(expected.toLowerCase());
+            }
+            return angular.equals(value, expected);
+
+          case 'NOT CONTAINS':
+            return !compareValues(value, 'CONTAINS', expected);
 
           case 'IN':
-          case 'NOT IN':
-            if (Array.isArray(val2)) {
-              return val2.includes(val1) === yes;
+            if (Array.isArray(expected)) {
+              return expected.includes(value);
             }
-            return angular.equals(val1, val2) === yes;
+            return angular.equals(value, expected);
+
+          case 'NOT IN':
+            return !compareValues(value, 'IN', expected);
 
           case 'BETWEEN':
-          case 'NOT BETWEEN':
-            if (Array.isArray(val2) && val2.length === 2) {
-              return (val1 >= val2[0] && val1 <= val2[1]) === yes;
+            if (Array.isArray(expected) && expected.length === 2) {
+              return (value >= expected[0] && value <= expected[1]);
             }
             return false;
 
-          case 'LIKE':
-          case 'NOT LIKE':
-            if (typeof val1 === 'string' && typeof val2 === 'string') {
-              return likeCompare(val1, val2) === yes;
-            }
-            return angular.equals(val1, val2) === yes;
-        }
-      }
+          case 'NOT BETWEEN':
+            return !compareValues(value, 'BETWEEN', expected);
 
-      function likeCompare(str, pattern) {
+          case 'LIKE':
+            if (typeof value === 'string' && typeof expected === 'string') {
+              return likeCompare(value, expected);
+            }
+            return angular.equals(value, expected);
+
+          case 'NOT LIKE':
+            return !compareValues(value, 'LIKE', expected);
+        }
+      };
+
+      const likeCompare = (str, pattern) => {
         // Escape regex special characters in the pattern, except for % and _
         const regexPattern = pattern
           .replace(/([.+?^=!:${}()|\[\]\/\\])/g, "\\$1")
@@ -339,7 +354,7 @@
           .replace(/_/g, '.'); // Convert _ to .
         const regex = new RegExp(`^${regexPattern}$`, 'i');
         return regex.test(str);
-      }
+      };
 
       // Called after form is submitted and files are uploaded
       function postProcess() {
