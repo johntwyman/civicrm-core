@@ -2010,9 +2010,9 @@ WHERE    civicrm_participant.contact_id = {$contactID} AND
     if (!empty($form->_fields)) {
 
       foreach ($form->_fields as $name => $fieldInfo) {
-        if ((substr($name, 0, 7) == 'custom_' && !$form->_allowConfirmation
+        if ((str_starts_with($name, 'custom_') && !$form->_allowConfirmation
           && !CRM_Core_BAO_CustomGroup::checkCustomField(substr($name, 7), ['Participant']))
-          || substr($name, 0, 12) == 'participant_') {
+          || str_starts_with($name, 'participant_')) {
           continue;
         }
         $fields[$name] = $fieldInfo;
@@ -2033,7 +2033,7 @@ WHERE    civicrm_participant.contact_id = {$contactID} AND
    * @param bool $isBackOffice
    */
   public static function getSelfServiceEligibility(int $participantId, string $url, bool $isBackOffice) : array {
-    $optionGroupId = CRM_Core_DAO::getFieldValue('CRM_Core_DAO_OptionGroup', 'participant_role', 'id', 'name');
+    $optionGroupId = CRM_Core_BAO_OptionGroup::getIdByName('participant_role');
     $query = "
       SELECT cpst.name as status, cpst.label as statuslabel, cov.name as role, cov.label as rolelabel, cp.fee_level, cp.fee_amount, cp.register_date, cp.status_id, ce.start_date, ce.title, cp.event_id, ce.allow_selfcancelxfer
       FROM civicrm_participant cp

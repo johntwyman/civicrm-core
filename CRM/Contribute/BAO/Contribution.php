@@ -97,7 +97,7 @@ class CRM_Contribute_BAO_Contribution extends CRM_Contribute_DAO_Contribution {
    * @internal
    */
   public static function getPaymentInstrumentFields($paymentInstrumentID): array {
-    $optionGroupID = CRM_Core_DAO::getFieldValue('CRM_Core_DAO_OptionGroup', 'payment_instrument', 'id', 'name');
+    $optionGroupID = CRM_Core_BAO_OptionGroup::getIdByName('payment_instrument');
     foreach (CRM_Core_BAO_OptionValue::getOptionValuesArray($optionGroupID) as $optionValue) {
       if ((string) $optionValue['value'] === (string) $paymentInstrumentID) {
         return (array) json_decode((string) ($optionValue['grouping'] ?? ''), TRUE);
@@ -547,7 +547,7 @@ class CRM_Contribute_BAO_Contribution extends CRM_Contribute_DAO_Contribution {
     $billingLocationTypeID = CRM_Core_BAO_LocationType::getBilling();
     [$hasBillingField, $addressParams] = self::getBillingAddressParams($params, $billingLocationTypeID);
     foreach ($addressParams as $name => $field) {
-      if (substr($name, 0, 8) == 'billing_') {
+      if (str_starts_with($name, 'billing_')) {
         $addressParams[substr($name, 9)] = $addressParams[$field];
       }
     }
@@ -1730,13 +1730,12 @@ WHERE      $condition
   }
 
   /**
-   * This function check online pending contribution associated w/
-   * Online Event Registration or Online Membership signup.
+   * Get the pending pay-later contribution paying for a participant.
    *
    * @param int $componentId
    *   Participant id.
    *
-   * @return int
+   * @return int|null
    *   pending contribution id.
    */
   public static function checkOnlinePendingContribution($componentId) {
@@ -1745,13 +1744,11 @@ WHERE      $condition
     $idName = 'participant_id';
     $componentTable = 'civicrm_participant';
     $paymentTable = 'civicrm_participant_payment';
-    $source = ts('Online Event Registration');
     $pendingStatusId = array_search('Pending', CRM_Contribute_PseudoConstant::contributionStatus(NULL, 'name'));
 
     $query = "
    SELECT  component.id as {$idName},
            componentPayment.contribution_id as contribution_id,
-           contribution.source source,
            contribution.contribution_status_id as contribution_status_id,
            contribution.is_pay_later as is_pay_later
      FROM  $componentTable component
@@ -1764,8 +1761,7 @@ LEFT JOIN  civicrm_contribution contribution ON ( componentPayment.contribution_
     while ($dao->fetch()) {
       if ($dao->contribution_id &&
         $dao->is_pay_later &&
-        $dao->contribution_status_id == $pendingStatusId &&
-        str_contains($dao->source, $source)
+        $dao->contribution_status_id == $pendingStatusId
       ) {
         $contributionId = $dao->contribution_id;
       }
@@ -3096,6 +3092,7 @@ INNER JOIN civicrm_activity ON civicrm_activity_contact.activity_id = civicrm_ac
     $actionLinks[] = [
       'url' => 'civicrm/payment',
       'title' => ts('Record Payment'),
+      'bit' => CRM_Core_Action::UPDATE,
       'accessKey' => '',
       'ref' => '',
       'name' => '',
@@ -3116,6 +3113,7 @@ INNER JOIN civicrm_activity ON civicrm_activity_contact.activity_id = civicrm_ac
       $actionLinks[] = [
         'url' => 'civicrm/payment',
         'title' => ts('Submit Credit Card payment'),
+        'bit' => CRM_Core_Action::UPDATE,
         'accessKey' => '',
         'ref' => '',
         'name' => '',
@@ -3134,6 +3132,7 @@ INNER JOIN civicrm_activity ON civicrm_activity_contact.activity_id = civicrm_ac
       $actionLinks[] = [
         'url' => 'civicrm/payment',
         'title' => ts('Record Refund'),
+        'bit' => CRM_Core_Action::UPDATE,
         'accessKey' => '',
         'ref' => '',
         'name' => '',
@@ -3398,6 +3397,103 @@ INNER JOIN civicrm_activity ON civicrm_activity_contact.activity_id = civicrm_ac
     }
 
     return [$sourceContactId, $targetContactId];
+  }
+
+  /**
+   * Get entity records associated with a contribution.
+   *
+   * @param int $contributionId
+   *
+   * @return array
+   *   Linked records with type, status, and URL.
+   */
+  public static function getContributionAssociatedEntities(int $contributionId): array {
+    $entities = [];
+
+    if (CRM_Core_Component::isEnabled('CiviPledge')) {
+      try {
+        $pledgePayments = \Civi\Api4\PledgePayment::get()
+          ->addSelect('pledge_id')
+          ->addWhere('contribution_id', '=', $contributionId)
+          ->execute();
+        $pledgeIDs = array_values(array_unique(array_filter($pledgePayments->column('pledge_id'))));
+        if ($pledgeIDs) {
+          $pledges = \Civi\Api4\Pledge::get()
+            ->addSelect('id', 'amount', 'currency', 'contact_id', 'contact_id.display_name', 'status_id:label')
+            ->addWhere('id', 'IN', $pledgeIDs)
+            ->execute();
+          foreach ($pledges as $pledge) {
+            $status = $pledge['status_id:label'] ?? '';
+            $status = is_array($status) ? implode(', ', $status) : $status;
+            $entities['pledge']['label'] = ts('Associated Pledge');
+            $entities['pledge']['columns'] = [ts('Pledge'), ts('Total Pledged'), ts('Status')];
+            $entities['pledge']['rows'][] = [
+              'cells' => [
+                [
+                  'value' => $pledge['contact_id.display_name'],
+                  'url' => CRM_Utils_System::url('civicrm/contact/view/pledge', [
+                    'action' => 'view',
+                    'reset' => 1,
+                    'id' => $pledge['id'],
+                    'cid' => $pledge['contact_id'],
+                  ]),
+                ],
+                ['value' => CRM_Utils_Money::format($pledge['amount'], $pledge['currency'])],
+                ['value' => $status],
+              ],
+            ];
+          }
+        }
+      }
+      catch (CRM_Core_Exception $e) {
+        // The user may not have permission to view pledge records.
+      }
+    }
+
+    if (CRM_Core_Component::isEnabled('CiviMember')) {
+      try {
+        $lineItems = \Civi\Api4\LineItem::get()
+          ->addSelect('entity_id')
+          ->addWhere('contribution_id', '=', $contributionId)
+          ->addWhere('entity_table', '=', 'civicrm_membership')
+          ->execute();
+        $membershipIDs = array_values(array_unique($lineItems->column('entity_id')));
+        if ($membershipIDs) {
+          $memberships = \Civi\Api4\Membership::get()
+            ->addSelect('id', 'contact_id', 'contact_id.display_name', 'membership_type_id:label', 'status_id:label')
+            ->addWhere('id', 'IN', $membershipIDs)
+            ->execute();
+          foreach ($memberships as $membership) {
+            $type = $membership['membership_type_id:label'] ?? '';
+            $type = is_array($type) ? implode(', ', $type) : $type;
+            $status = $membership['status_id:label'] ?? '';
+            $status = is_array($status) ? implode(', ', $status) : $status;
+            $entities['membership']['label'] = ts('Associated Member');
+            $entities['membership']['columns'] = [ts('Member'), ts('Type'), ts('Status')];
+            $entities['membership']['rows'][] = [
+              'cells' => [
+                [
+                  'value' => $membership['contact_id.display_name'],
+                  'url' => CRM_Utils_System::url('civicrm/contact/view/membership', [
+                    'action' => 'view',
+                    'reset' => 1,
+                    'id' => $membership['id'],
+                    'cid' => $membership['contact_id'],
+                  ]),
+                ],
+                ['value' => $type],
+                ['value' => $status],
+              ],
+            ];
+          }
+        }
+      }
+      catch (CRM_Core_Exception $e) {
+        // The user may not have permission to view membership records.
+      }
+    }
+
+    return $entities;
   }
 
   /**

@@ -407,7 +407,7 @@ class CRM_Core_BAO_CustomValueTable {
           'column_name' => $customValue['column_name'],
           // is_multiple refers to the custom group, serialize refers to the field.
           'is_multiple' => (int) ($customValue['is_multiple'] ?? CRM_Core_BAO_CustomGroup::getGroup(['id' => $customValue['custom_group_id']])['is_multiple']),
-          'serialize' => $customValue['serialize'] ?? (int) CRM_Core_DAO::getFieldValue('CRM_Core_DAO_CustomField', $customValue['custom_field_id'], 'serialize'),
+          'serialize' => $customValue['serialize'] ?? (int) CRM_Core_BAO_CustomField::getField((int) $customValue['custom_field_id'])['serialize'],
           'file_id' => $customValue['file_id'],
         ];
 
@@ -715,7 +715,7 @@ class CRM_Core_BAO_CustomValueTable {
     $fieldIDs = [];
     foreach ($params as $n => $v) {
       $key = $idx = NULL;
-      if (substr($n, 0, 7) == 'custom_') {
+      if (str_starts_with($n, 'custom_')) {
         $idx = substr($n, 7);
         if (CRM_Utils_Type::escape($idx, 'Integer', FALSE) === NULL) {
           return CRM_Core_Error::createAPIError(ts('field ID needs to be of type Integer for index %1',

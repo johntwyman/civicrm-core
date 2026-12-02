@@ -192,7 +192,7 @@ class FormattingUtil {
       }
       return date($format, $timestamp);
     }
-    if (isset($index) && !strstr($operator, 'BETWEEN')) {
+    if (isset($index) && !str_contains($operator, 'BETWEEN')) {
       throw new \CRM_Core_Exception("Relative dates cannot be in an array using the $operator operator.");
     }
     [$dateFrom, $dateTo] = \CRM_Utils_Date::getFromTo($value);
@@ -383,9 +383,9 @@ class FormattingUtil {
       $entityName = \CRM_Core_BAO_CustomGroup::getEntityForGroup($customGroupName);
       $fieldName = $customGroupName . '.' . $fieldName;
     }
-    // TODO: Teach Civi::entity to return contact-type pseudo-entities
-    elseif (CoreUtil::isContact($entityName)) {
-      $entityName = 'Contact';
+    // Options belong to the parent of a facade (e.g. Contact rather than Individual)
+    else {
+      $entityName = CoreUtil::resolveFacade($entityName);
     }
 
     $entity = \Civi::entity($entityName);

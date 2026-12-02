@@ -339,7 +339,7 @@ class CRM_Event_Form_ManageEvent extends CRM_Core_Form {
         }
       }
       $this->postProcessHook();
-      if ($this->controller->getButtonName('submit') === "_qf_{$className}_upload_done") {
+      if ($this->controller->getButtonName() === "_qf_{$className}_upload_done") {
         if ($this->_isTemplate) {
           CRM_Core_Session::singleton()
             ->pushUserContext(CRM_Utils_System::url('civicrm/admin/eventTemplate', 'reset=1'));
@@ -368,17 +368,6 @@ class CRM_Event_Form_ManageEvent extends CRM_Core_Form {
       self::$_template->assign('isForm', FALSE);
       return 'CRM/Event/Form/ManageEvent/Tab.tpl';
     }
-  }
-
-  /**
-   * Pre-load libraries required by Online Registration Profile fields
-   *
-   * @deprecated since 6.20 will be removed around 6.26
-   */
-  public static function addProfileEditScripts() {
-    CRM_Core_Error::deprecatedFunctionWarning();
-    CRM_UF_Page_ProfileEditor::registerProfileScripts();
-    CRM_UF_Page_ProfileEditor::registerSchemas(['IndividualModel', 'ParticipantModel']);
   }
 
   /**

@@ -287,7 +287,7 @@ class CRM_Utils_Mail {
         CRM_Core_Session::setStatus(ts('Unable to send email. Please report this message to the site administrator'), ts('Mailing Error'), 'error');
         return FALSE;
       }
-      if (is_a($result, 'PEAR_Error')) {
+      if ($result instanceof PEAR_Error) {
         $errorMessage = self::errorMessage($mailer, $result);
         // append error message in case multiple calls are being made to
         // this method in the course of sending a batch of messages.
@@ -629,8 +629,8 @@ class CRM_Utils_Mail {
     $name = trim($name ?? '');
 
     // strip out double quotes if present at the beginning AND end
-    if (substr($name, 0, 1) == '"' &&
-      substr($name, -1, 1) == '"'
+    if (str_starts_with($name, '"') &&
+      str_ends_with($name, '"')
     ) {
       $name = substr($name, 1, -1);
     }
@@ -669,7 +669,7 @@ class CRM_Utils_Mail {
     $name = trim($name);
     if (!empty($name)) {
       // remove the quotes around the name part if they are already there
-      if (substr($name, 0, 1) == '"' && substr($name, -1) == '"') {
+      if (str_starts_with($name, '"') && str_ends_with($name, '"')) {
         $name = substr($name, 1, -1);
       }
 

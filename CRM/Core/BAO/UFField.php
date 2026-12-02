@@ -94,7 +94,7 @@ class CRM_Core_BAO_UFField extends CRM_Core_DAO_UFField {
     else {
       $ufField->website_type_id = 'null';
     }
-    if (!strstr($params['field_name'], 'phone')) {
+    if (!str_contains($params['field_name'], 'phone')) {
       $ufField->phone_type_id = 'null';
     }
 
@@ -276,16 +276,10 @@ class CRM_Core_BAO_UFField extends CRM_Core_DAO_UFField {
       return TRUE;
     }
 
-    $customField = new CRM_Core_DAO_CustomField();
-    $customField->id = $customFieldId;
+    $customField = CRM_Core_BAO_CustomField::getField($customFieldId);
     // if uf field is custom field
-    if ($customField->find(TRUE)) {
-      if (!$customField->is_active) {
-        return FALSE;
-      }
-      else {
-        return TRUE;
-      }
+    if ($customField) {
+      return (bool) $customField['is_active'];
     }
   }
 
@@ -756,7 +750,7 @@ SELECT  id
     ];
 
     // include hook injected fields
-    $fields['Contact'] = array_merge($fields['Contact'], CRM_Contact_BAO_Query_Hook::singleton()->getFields());
+    $fields['Contact'] = array_merge($fields['Contact'], CRM_Contact_BAO_Query_Hook::singleton()->getContactFields());
 
     // add current employer for individuals
     $fields['Individual']['current_employer'] = [
@@ -983,9 +977,10 @@ SELECT  id
         'label' => $field['title'],
       ];
       if (!empty($field['custom_group_id']) && !empty($field['id'])) {
-        $groupName = CRM_Core_DAO::getFieldValue('CRM_Core_DAO_CustomGroup', $field['custom_group_id']);
-        $fieldName = CRM_Core_DAO::getFieldValue('CRM_Core_DAO_CustomField', $field['id']);
-        $option['name'] = "$groupName.$fieldName";
+        $customField = CRM_Core_BAO_CustomField::getField((int) $field['id']);
+        if ($customField) {
+          $option['name'] = $customField['custom_group']['name'] . '.' . $customField['name'];
+        }
       }
       $options[] = $option;
     }

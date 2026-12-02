@@ -711,7 +711,7 @@ HTACCESS;
       $directory = strtr($directory, '\\', '/');
       $basePath = strtr($basePath, '\\', '/');
     }
-    if (substr($directory, 0, strlen($basePath)) == $basePath) {
+    if (str_starts_with($directory, $basePath)) {
       return substr($directory, strlen($basePath));
     }
     else {
@@ -1123,7 +1123,7 @@ HTACCESS;
     if ($fileName) {
       $check = ($fileName === basename($fileName));
       if ($check) {
-        if (substr($fileName, 0, 1) == '/' || substr($fileName, 0, 1) == '.' || substr($fileName, 0, 1) == DIRECTORY_SEPARATOR) {
+        if (str_starts_with($fileName, '/') || str_starts_with($fileName, '.') || substr($fileName, 0, 1) == DIRECTORY_SEPARATOR) {
           $check = FALSE;
         }
       }
@@ -1178,7 +1178,8 @@ HTACCESS;
    *   In php8 the return value from is_dir() is always bool but in php7 it can be null.
    */
   public static function isDir(?string $dir) {
-    if ($dir === NULL) {
+    // php 8.6+ is_dir() throws a ValueError for paths containing null bytes.
+    if ($dir === NULL || str_contains($dir, "\0")) {
       return FALSE;
     }
     set_error_handler(function($errno, $errstr) {

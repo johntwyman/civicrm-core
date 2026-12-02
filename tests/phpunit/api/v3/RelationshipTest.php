@@ -382,9 +382,6 @@ class api_v3_RelationshipTest extends CiviUnitTestCase {
     $getParams = ['id' => $result['id']];
     $check = $this->callAPISuccess($this->entity, 'get', $getParams);
     $this->assertSame("custom string", $check['values'][$check['id']]['custom_' . $ids['custom_field_id']], ' in line ' . __LINE__);
-
-    $this->customFieldDelete($ids['custom_field_id']);
-    $this->customGroupDelete($ids['custom_group_id']);
   }
 
   /**
@@ -934,6 +931,45 @@ class api_v3_RelationshipTest extends CiviUnitTestCase {
     foreach ($result['values'] as $key => $value) {
       $this->assertTrue(in_array($value['relationship_type_id'], [$this->relationshipTypeID, $relType3]));
     }
+  }
+
+  /**
+   * A membership type direction filters relationship types when querying by contact_id_b.
+   *
+   * @throws \CRM_Core_Exception
+   */
+  public function testGetRelationshipByMembershipTypeForContactIdB(): void {
+    $relTypeAB = $this->getRelationshipTypeID('Employee of');
+    $relTypeBA = $this->getRelationshipTypeID('Volunteer for');
+    $memberType = $this->membershipTypeCreate([
+      'relationship_type_id' => [$relTypeAB, $relTypeBA],
+      'relationship_direction' => ['a_b', 'b_a'],
+    ]);
+    $org = $this->organizationCreate();
+    $employee = $this->individualCreate([], 'employee');
+    $volunteer = $this->individualCreate([], 'volunteer');
+
+    $this->callAPISuccess($this->entity, 'create', [
+      'relationship_type_id' => $relTypeAB,
+      'contact_id_a' => $employee,
+      'contact_id_b' => $org,
+    ]);
+    $this->callAPISuccess($this->entity, 'create', [
+      'relationship_type_id' => $relTypeBA,
+      'contact_id_a' => $volunteer,
+      'contact_id_b' => $org,
+    ]);
+
+    $result = $this->callAPISuccess($this->entity, 'get', [
+      'contact_id_b' => $org,
+      'membership_type_id' => $memberType,
+      // There is no intention to replicate support for passing in membership_type_id
+      // in apiv4 so pass version as 3.
+      'version' => 3,
+    ]);
+
+    $this->assertSame(1, $result['count']);
+    $this->assertSame($relTypeBA, (int) reset($result['values'])['relationship_type_id']);
   }
 
   /**

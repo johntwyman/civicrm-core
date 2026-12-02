@@ -20,6 +20,8 @@ use Civi\Api4\PriceFieldValue;
 use Civi\Api4\PriceSet;
 use Civi\Api4\PriceSetEntity;
 use Civi\Api4\Product;
+use Civi\Api4\SiteEmailAddress;
+use Civi\Api4\UFGroup;
 use Civi\Test\ContributionPageTestTrait;
 use Civi\Test\FormTrait;
 
@@ -58,7 +60,7 @@ class CRM_Contribute_Form_Contribution_ConfirmTest extends CiviUnitTestCase {
   public function testPayNowPayment(): void {
     $billingLocationTypeID = $this->getLocationTypeID('Billing');
     $individualID = $this->createLoggedInUser();
-    $paymentProcessorID = $this->paymentProcessorCreate(['payment_processor_type_id' => 'Dummy', 'is_test' => FALSE], 'dummy');
+    $paymentProcessorID = $this->paymentProcessorCreate(['payment_processor_type_id:name' => 'Dummy', 'is_test' => FALSE], 'dummy');
     $processor = \Civi\Payment\System::singleton()->getById($this->ids['PaymentProcessor']['dummy']);
     $processor->setDoDirectPaymentResult(['payment_status_id' => 2, 'payment_status' => 'pending']);
 
@@ -135,7 +137,7 @@ class CRM_Contribute_Form_Contribution_ConfirmTest extends CiviUnitTestCase {
   public function testPaymentDescriptionIsPageTitle(): void {
     $billingLocationTypeID = $this->getLocationTypeID('Billing');
     $this->createLoggedInUser();
-    $paymentProcessorID = $this->paymentProcessorCreate(['payment_processor_type_id' => 'Dummy', 'is_test' => FALSE], 'dummy');
+    $paymentProcessorID = $this->paymentProcessorCreate(['payment_processor_type_id:name' => 'Dummy', 'is_test' => FALSE], 'dummy');
     $contributionPageID = $this->createContributionPage(['payment_processor' => $paymentProcessorID, 'frontend_title' => 'Annual appeal']);
     $descriptions = [];
     $this->hookClass->setHook('civicrm_alterPaymentProcessorParams', function ($paymentObj, &$rawParams) use (&$descriptions) {
@@ -173,7 +175,7 @@ class CRM_Contribute_Form_Contribution_ConfirmTest extends CiviUnitTestCase {
     $originalReceiveDate = '2020-03-04 05:06:07';
 
     $individualID = $this->createLoggedInUser();
-    $paymentProcessorID = $this->paymentProcessorCreate(['payment_processor_type_id' => 'Dummy', 'is_test' => FALSE], 'dummy');
+    $paymentProcessorID = $this->paymentProcessorCreate(['payment_processor_type_id:name' => 'Dummy', 'is_test' => FALSE], 'dummy');
     $this->setDummyProcessorResult([
       'payment_status_id' => 1,
       'payment_status' => 'Completed',
@@ -246,7 +248,7 @@ class CRM_Contribute_Form_Contribution_ConfirmTest extends CiviUnitTestCase {
   public function testPaymentIsRecordedUnderPaymentCreateLock(): void {
     $billingLocationTypeID = $this->getLocationTypeID('Billing');
     $this->createLoggedInUser();
-    $paymentProcessorID = $this->paymentProcessorCreate(['payment_processor_type_id' => 'Dummy', 'is_test' => FALSE], 'dummy');
+    $paymentProcessorID = $this->paymentProcessorCreate(['payment_processor_type_id:name' => 'Dummy', 'is_test' => FALSE], 'dummy');
     $contributionPageID = $this->createContributionPage(['payment_processor' => $paymentProcessorID]);
 
     $lockFreeWhenRecorded = NULL;
@@ -279,6 +281,49 @@ class CRM_Contribute_Form_Contribution_ConfirmTest extends CiviUnitTestCase {
   }
 
   /**
+   * Test that paying an existing contribution online passes its invoice_id to the processor.
+   *
+   * @see https://lab.civicrm.org/dev/core/-/issues/6957
+   *
+   * @throws \CRM_Core_Exception
+   */
+  public function testPayNowPaymentPassesExistingInvoiceID(): void {
+    $billingLocationTypeID = $this->getLocationTypeID('Billing');
+    $individualID = $this->createLoggedInUser();
+    $paymentProcessorID = $this->paymentProcessorCreate(['payment_processor_type_id:name' => 'Dummy', 'is_test' => FALSE], 'dummy');
+    $contributionPageID = $this->createContributionPage(['payment_processor' => $paymentProcessorID]);
+    $contribution = $this->createTestEntity('Contribution', [
+      'contact_id' => $individualID,
+      'financial_type_id:name' => 'Campaign Contribution',
+      'currency' => 'USD',
+      'total_amount' => 100.00,
+      'contribution_status_id:name' => 'Pending',
+      'invoice_id' => 'existing-invoice-6957',
+    ]);
+    $invoiceIDs = [];
+    $this->hookClass->setHook('civicrm_alterPaymentProcessorParams', function ($paymentObj, &$rawParams) use (&$invoiceIDs) {
+      $invoiceIDs[] = $rawParams['invoiceID'] ?? NULL;
+    });
+
+    $this->submitOnlineContributionForm([
+      'credit_card_number' => '4111111111111111',
+      'cvv2' => '234',
+      'credit_card_exp_date' => [
+        'M' => 2,
+        'Y' => (int) (CRM_Utils_Time::date('Y')) + 1,
+      ],
+      $this->getPriceFieldLabelForContributionPage($contributionPageID) => 100,
+      // The browser submits the outstanding balance from the read-only total_amount field.
+      'total_amount' => '100.00',
+      'credit_card_type' => 'Visa',
+      "email-$billingLocationTypeID" => 'test@test.com',
+      'payment_processor_id' => $paymentProcessorID,
+    ], $contributionPageID, ['ccid' => $contribution['id']]);
+
+    $this->assertSame(['existing-invoice-6957'], $invoiceIDs);
+  }
+
+  /**
    * Test that a brand new contribution created through a contribution page
    * still gets receive_date = now.
    *
@@ -287,7 +332,7 @@ class CRM_Contribute_Form_Contribution_ConfirmTest extends CiviUnitTestCase {
   public function testNewOnlineContributionReceiveDateIsToday(): void {
     $billingLocationTypeID = $this->getLocationTypeID('Billing');
     $this->createLoggedInUser();
-    $paymentProcessorID = $this->paymentProcessorCreate(['payment_processor_type_id' => 'Dummy', 'is_test' => FALSE], 'dummy');
+    $paymentProcessorID = $this->paymentProcessorCreate(['payment_processor_type_id:name' => 'Dummy', 'is_test' => FALSE], 'dummy');
     $contributionPageID = $this->createContributionPage(['payment_processor' => $paymentProcessorID]);
 
     $this->submitOnlineContributionForm([
@@ -888,6 +933,37 @@ class CRM_Contribute_Form_Contribution_ConfirmTest extends CiviUnitTestCase {
       'Amount $100.00',
     ]);
     $this->assertMailSentContainingHeaderString('Test Frontend title');
+  }
+
+  /**
+   * Test that a profile set to notify on submission sends the notification.
+   *
+   * @see https://lab.civicrm.org/dev/core/-/issues/6970
+   *
+   * @throws \CRM_Core_Exception
+   */
+  public function testSubmitSendsProfileNotification(): void {
+    // Profile notifications bounce if the site From address is still the placeholder.
+    SiteEmailAddress::update(FALSE)
+      ->addWhere('domain_id', '=', 'current_domain')
+      ->addWhere('is_default', '=', TRUE)
+      ->addValue('email', 'site@example.org')
+      ->execute();
+    $this->contributionPageWithPriceSetCreate();
+    UFGroup::update(FALSE)
+      ->addWhere('id', '=', $this->ids['UFGroup']['ContributionPage_post'])
+      ->addValue('notify', 'profile-notify@example.org')
+      ->execute();
+    $this->submitOnlineContributionForm([
+      'id' => $this->getContributionPageID(),
+      'first_name' => 'Dave',
+      'last_name' => 'Notified',
+      'price_' . $this->ids['PriceField']['radio_field'] => $this->ids['PriceFieldValue']['10_dollars'],
+    ] + $this->getBillingSubmitValues());
+
+    $this->assertMailSentCount(2);
+    $this->assertMailSentContainingHeaderString('profile-notify@example.org');
+    $this->assertMailSentContainingString('Notified');
   }
 
   public function testSubmitWithPremium(): void {
@@ -1560,14 +1636,14 @@ class CRM_Contribute_Form_Contribution_ConfirmTest extends CiviUnitTestCase {
    */
   public function testSubmitRecurMultiProcessorInstantPayment(): void {
     $paymentProcessor1ID = $this->paymentProcessorCreate([
-      'payment_processor_type_id' => 'Dummy',
+      'payment_processor_type_id:name' => 'Dummy',
       'name' => 'dummy',
       'class_name' => 'Payment_Dummy',
       'billing_mode' => 1,
       'payment_instrument_id:name' => 'Credit Card',
     ]);
     $paymentProcessor2ID = $this->paymentProcessorCreate([
-      'payment_processor_type_id' => 'Dummy',
+      'payment_processor_type_id:name' => 'Dummy',
       'name' => 'processor 2',
       'class_name' => 'Payment_Dummy',
       'billing_mode' => 1,
@@ -2023,7 +2099,7 @@ class CRM_Contribute_Form_Contribution_ConfirmTest extends CiviUnitTestCase {
     $this->createPriceSetWithPage();
     $this->addSecondOrganizationMembershipToPriceSet();
     $this->paymentProcessorCreate([
-      'payment_processor_type_id' => 'Dummy',
+      'payment_processor_type_id:name' => 'Dummy',
       'class_name' => 'Payment_Dummy',
       'billing_mode' => 1,
     ], 'dummy');

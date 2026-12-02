@@ -497,7 +497,7 @@ class CRM_Profile_Form extends CRM_Core_Form {
       ) {
         $emailField = FALSE;
         foreach ($this->_fields as $name => $values) {
-          if (substr($name, 0, 6) == 'email-') {
+          if (str_starts_with($name, 'email-')) {
             $emailField = TRUE;
           }
         }
@@ -845,7 +845,7 @@ class CRM_Profile_Form extends CRM_Core_Form {
 
       // since the CMS manages the email field, suppress the email display if in
       // register mode which occur within the CMS form
-      if ($this->_mode == self::MODE_REGISTER && substr($name, 0, 5) == 'email') {
+      if ($this->_mode == self::MODE_REGISTER && str_starts_with($name, 'email')) {
         unset($this->_fields[$name]);
         continue;
       }
@@ -1084,11 +1084,9 @@ class CRM_Profile_Form extends CRM_Core_Form {
     //if the delete record button is clicked
     if ($this->_deleteButtonName) {
       if (!empty($_POST[$this->_deleteButtonName]) && $this->_recordId) {
-        $filterParams['id'] = $this->_customGroupId;
-        $returnProperties = ['is_multiple', 'table_name'];
-        CRM_Core_DAO::commonRetrieve("CRM_Core_DAO_CustomGroup", $filterParams, $returnValues, $returnProperties);
-        if (!empty($returnValues['is_multiple'])) {
-          $tableName = $returnValues['table_name'] ?? NULL;
+        $customGroup = CRM_Core_BAO_CustomGroup::getGroup(['id' => $this->_customGroupId]);
+        if (!empty($customGroup['is_multiple'])) {
+          $tableName = $customGroup['table_name'] ?? NULL;
           if ($tableName) {
             $sql = "DELETE FROM {$tableName} WHERE id = %1 AND entity_id = %2";
             $sqlParams = [
@@ -1154,7 +1152,7 @@ class CRM_Profile_Form extends CRM_Core_Form {
 
     $result = NULL;
     foreach ($params as $name => $values) {
-      if (substr($name, 0, 6) == 'email-') {
+      if (str_starts_with($name, 'email-')) {
         $result['email'] = $values;
       }
     }

@@ -138,6 +138,7 @@ class CRM_Contribute_Form_Task_Invoice extends CRM_Contribute_Form_Task {
     if (empty($fromEmailValues)) {
       CRM_Core_Error::statusBounce(ts('Your user record does not have a valid email address and no from addresses have been configured.'));
     }
+    $this->_fromEmails = $fromEmailValues;
 
     $defaults = [];
     if (is_numeric(key($fromEmailValues))) {
@@ -503,10 +504,13 @@ class CRM_Contribute_Form_Task_Invoice extends CRM_Contribute_Form_Task {
         return $html;
       }
       else {
-        CRM_Utils_PDF_Utils::html2pdf($messageInvoice, $pdfFileName, FALSE, $pdfFormat);
-        // functions call for adding activity with attachment
+        // Save the activity's copy before streaming the download. Rendering a PDF
+        // can fetch the site's own CSS and images over HTTP; after the response
+        // is complete, a reverse proxy may send that fetch down this request's
+        // keep-alive connection, to the worker that is waiting for it.
         $fileName = self::putFile($html, $pdfFileName, $pdfFormat);
         self::addActivities($subject, $contactIds, $fileName, $params);
+        CRM_Utils_PDF_Utils::html2pdf($messageInvoice, $pdfFileName, FALSE, $pdfFormat);
 
         CRM_Utils_System::civiExit();
       }

@@ -12,6 +12,7 @@
 use Civi\Api4\PriceField;
 use Civi\Test\FormTrait;
 use Civi\Test\FormWrapper;
+use Civi\Test\Invasive;
 
 /**
  *  Test APIv3 civicrm_contribute_* functions
@@ -128,7 +129,7 @@ class CRM_Contribute_Form_Contribution_MainTest extends CiviUnitTestCase {
       $this->ids['PriceField']['membership'] = PriceField::get(FALSE)->addWhere('price_set_id', '=', $this->ids['PriceSet']['membership'])->execute()->first()['id'];
 
       $paymentProcessor = $submittedValues['payment_processor_id'] = $this->paymentProcessorCreate([
-        'payment_processor_type_id' => 'Dummy',
+        'payment_processor_type_id:name' => 'Dummy',
         'is_test' => 0,
       ]);
       $this->paymentProcessorId = $paymentProcessor;
@@ -159,6 +160,28 @@ class CRM_Contribute_Form_Contribution_MainTest extends CiviUnitTestCase {
     catch (CRM_Core_Exception $e) {
       $this->fail('Failed to prepare form' . $e->getMessage());
     }
+  }
+
+  /**
+   * A custom greeting requires the corresponding custom text.
+   *
+   * @throws \CRM_Core_Exception
+   */
+  public function testFormRuleRequiresCustomGreeting(): void {
+    $this->membershipTypeCreate(['minimum_fee' => 80]);
+    $wrapper = $this->getContributionForm();
+    $form = Invasive::get([$wrapper, 'form']);
+    $customizedValue = CRM_Core_PseudoConstant::getKey('CRM_Contact_BAO_Contact', 'email_greeting_id', 'Customized');
+    $fields = [
+      'amount_other' => 10,
+      'email_greeting' => $customizedValue,
+    ];
+
+    $errors = CRM_Contribute_Form_Contribution_Main::formRule($fields, [], $form);
+    $this->assertArrayHasKey('email_greeting_custom', $errors);
+
+    $errors = CRM_Contribute_Form_Contribution_Main::formRule($fields + ['email_greeting_custom' => 'Dear friend'], [], $form);
+    $this->assertArrayNotHasKey('email_greeting_custom', $errors);
   }
 
   /**

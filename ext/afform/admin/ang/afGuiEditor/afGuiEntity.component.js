@@ -26,9 +26,7 @@
       };
 
       $scope.getUnsuffixedName = function(fieldName) {
-        const parts = fieldName.split(':');
-        const baseName = parts[0];
-        return baseName;
+        return (fieldName || '').split(':')[0];
       };
 
       $scope.getFieldMeta = function(fieldName) {
@@ -174,8 +172,8 @@
 
         function fieldDefaults(field) {
           let name = field.name;
-          // Use :name suffix if available (improves form portability)
-          if (field.options && Array.isArray(field.suffixes) && field.suffixes.includes('name')) {
+          // Use :name suffix if available (improves form portability), except for Boolean fields
+          if (field.data_type !== 'Boolean' && field.options && Array.isArray(field.suffixes) && field.suffixes.includes('name')) {
             name += ':name';
           }
           const tag = {
@@ -191,8 +189,8 @@
         $scope.blockTitles.length = 0;
         Object.entries(afGui.meta.blocks).forEach(([directive, block]) => {
           if ((!search || directive.includes(search) || block.name.toLowerCase().includes(search) || block.title.toLowerCase().includes(search)) &&
-            // A block of type "Contact" also applies to "Individual", "Organization" & "Household".
-            (block.entity_type === ctrl.entity.type || (block.entity_type === 'Contact' && ['Individual', 'Household', 'Organization'].includes(ctrl.entity.type))) &&
+            // A block for an entity also applies to its facades, e.g. a "Contact" block applies to "Individual".
+            [ctrl.entity.type, afGui.resolveFacade(ctrl.entity.type)].includes(block.entity_type) &&
             // Prevent recursion
             block.name !== ctrl.editor.getAfform().name
           ) {
@@ -277,8 +275,8 @@
         if (block['af-join']) {
           return check(ctrl.editor.layout['#children'], (item) => item['af-join'] === block['af-join'] && !(item.data && item.data.location_type_id));
         }
-        const fieldsInBlock = afGui.findRecursive(afGui.meta.blocks[block['#tag']].layout, {'#tag': 'af-field'}).map(field => field.name);
-        return check(ctrl.editor.layout['#children'], (item) => item['#tag'] === 'af-field' && fieldsInBlock.includes(item.name));
+        const fieldsInBlock = afGui.findRecursive(afGui.meta.blocks[block['#tag']].layout, {'#tag': 'af-field'}).map(field => field.name).filter(Boolean);
+        return check(ctrl.editor.layout['#children'], (item) => item['#tag'] === 'af-field' && item.name && fieldsInBlock.includes(item.name));
       };
 
       // Check for a matching item for this entity

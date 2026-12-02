@@ -388,12 +388,7 @@ WHERE      civicrm_event.is_active = 1 AND
     }
 
     // Get the Id of Option Group for Event Types
-    $optionGroupDAO = new CRM_Core_DAO_OptionGroup();
-    $optionGroupDAO->name = 'event_type';
-    $optionGroupId = NULL;
-    if ($optionGroupDAO->find(TRUE)) {
-      $optionGroupId = $optionGroupDAO->id;
-    }
+    $optionGroupId = CRM_Core_BAO_OptionGroup::getIdByName('event_type');
     // Get the event summary display preferences
     $show_max_events = Civi::settings()->get('show_events');
     // show all events if show_events is set to a negative value
@@ -777,12 +772,7 @@ WHERE civicrm_address.geo_code_1 IS NOT NULL
     }
 
     // Get the Id of Option Group for Event Types
-    $optionGroupDAO = new CRM_Core_DAO_OptionGroup();
-    $optionGroupDAO->name = 'event_type';
-    $optionGroupId = NULL;
-    if ($optionGroupDAO->find(TRUE)) {
-      $optionGroupId = $optionGroupDAO->id;
-    }
+    $optionGroupId = CRM_Core_BAO_OptionGroup::getIdByName('event_type');
 
     $query = "
 SELECT
@@ -1288,7 +1278,7 @@ WHERE civicrm_event.is_active = 1
           $values[$index] = $params[$name];
         }
 
-        if ('state_province' == substr($name, 0, 14)) {
+        if (str_starts_with($name, 'state_province')) {
           if ($params[$name]) {
             $values[$index] = CRM_Core_PseudoConstant::stateProvince($params[$name]);
           }
@@ -1296,11 +1286,11 @@ WHERE civicrm_event.is_active = 1
             $values[$index] = '';
           }
         }
-        elseif ('date' == substr($name, -4)) {
+        elseif (str_ends_with($name, 'date')) {
           $values[$index] = CRM_Utils_Date::customFormat(CRM_Utils_Date::processDate($params[$name]),
             $config->dateformatFull);
         }
-        elseif ('country' == substr($name, 0, 7)) {
+        elseif (str_starts_with($name, 'country')) {
           if ($params[$name]) {
             $values[$index] = CRM_Core_PseudoConstant::country($params[$name]);
           }
@@ -1308,7 +1298,7 @@ WHERE civicrm_event.is_active = 1
             $values[$index] = '';
           }
         }
-        elseif ('county' == substr($name, 0, 6)) {
+        elseif (str_starts_with($name, 'county')) {
           if ($params[$name]) {
             $values[$index] = CRM_Core_PseudoConstant::county($params[$name]);
           }
@@ -1384,7 +1374,7 @@ WHERE civicrm_event.is_active = 1
           $status = CRM_Event_PseudoConstant::participantStatus();
           $values[$index] = $status[$params[$name]];
         }
-        elseif (substr($name, -11) == 'campaign_id') {
+        elseif (str_ends_with($name, 'campaign_id')) {
           $campaigns = CRM_Campaign_BAO_Campaign::getCampaigns($params[$name]);
           $values[$index] = $campaigns[$params[$name]] ?? NULL;
         }
@@ -1427,7 +1417,7 @@ WHERE civicrm_event.is_active = 1
           }
         }
         else {
-          if (substr($name, 0, 7) === 'do_not_' or substr($name, 0, 3) === 'is_') {
+          if (str_starts_with($name, 'do_not_') or str_starts_with($name, 'is_')) {
             if ($params[$name]) {
               $values[$index] = '[ x ]';
             }

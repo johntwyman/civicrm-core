@@ -205,6 +205,55 @@ class SearchRunTest extends Api4TestBase implements TransactionalInterface {
     $this->assertCount(2, $count);
   }
 
+  /**
+   * A filter on a field that only a link adds to the SELECT clause must also apply to row counts.
+   */
+  public function testRowCountWithFilterAllowedByLink(): void {
+    $contactIds = $this->saveTestRecords('Individual', [
+      'records' => [
+        ['first_name' => 'One', 'middle_name' => 'Linked'],
+        ['first_name' => 'Two', 'middle_name' => 'Linked'],
+        ['first_name' => 'Three', 'middle_name' => 'Other'],
+      ],
+    ])->column('id');
+
+    $params = [
+      'checkPermissions' => FALSE,
+      'return' => 'row_count',
+      'savedSearch' => [
+        'api_entity' => 'Contact',
+        'api_params' => [
+          'version' => 4,
+          'select' => ['id', 'first_name'],
+          'where' => [['id', 'IN', $contactIds]],
+        ],
+      ],
+      'display' => [
+        'type' => 'table',
+        'label' => 'testDisplay',
+        'settings' => [
+          'columns' => [
+            [
+              'key' => 'first_name',
+              'label' => 'First Name',
+              'type' => 'field',
+              // middle_name is only in the SELECT clause because of this link
+              'link' => ['path' => 'civicrm/test?middle=[middle_name]'],
+            ],
+          ],
+        ],
+      ],
+      'afform' => NULL,
+    ];
+
+    $this->assertCount(3, civicrm_api4('SearchDisplay', 'run', $params));
+
+    $params['filters'] = ['middle_name' => 'Linked'];
+    $this->assertCount(2, civicrm_api4('SearchDisplay', 'run', $params));
+    $params['return'] = 'page:1';
+    $this->assertCount(2, civicrm_api4('SearchDisplay', 'run', $params));
+  }
+
   public function testDefaultDisplayLinks(): void {
     $group1 = $this->createTestRecord('Group', ['title' => uniqid('a')])['id'];
     $group2 = $this->createTestRecord('Group', ['title' => uniqid('b')])['id'];
@@ -792,6 +841,94 @@ class SearchRunTest extends Api4TestBase implements TransactionalInterface {
     // 4th link is to the case, and only for the relevant entity
     $this->assertSame('Manage Case', $result[2]['columns'][1]['links'][3]['text']);
     $this->assertStringContainsString("id={$case['id']}", $result[3]['columns'][1]['links'][3]['url']);
+  }
+
+  public function testCaseManagerJoinedContactLinks(): void {
+    $uid = $this->createLoggedInUser();
+    $client = $this->createTestRecord('Contact');
+    $case = $this->createTestRecord('Case', [
+      'creator_id' => 'user_contact_id',
+      'contact_id' => $client['id'],
+    ]);
+
+    $params = [
+      'checkPermissions' => TRUE,
+      'savedSearch' => [
+        'api_entity' => 'Case',
+        'api_params' => [
+          'version' => 4,
+          'select' => [
+            'id',
+            'GROUP_CONCAT(DISTINCT Case_CaseContact_Contact_01_Contact_RelationshipCache_Contact_01.display_name) AS case_manager_name',
+          ],
+          'join' => [
+            [
+              'Contact AS Case_CaseContact_Contact_01',
+              'LEFT',
+              'CaseContact',
+              ['id', '=', 'Case_CaseContact_Contact_01.case_id'],
+            ],
+            [
+              'Contact AS Case_CaseContact_Contact_01_Contact_RelationshipCache_Contact_01',
+              'LEFT',
+              'RelationshipCache',
+              ['Case_CaseContact_Contact_01.id', '=', 'Case_CaseContact_Contact_01_Contact_RelationshipCache_Contact_01.far_contact_id'],
+              ['Case_CaseContact_Contact_01_Contact_RelationshipCache_Contact_01.near_relation:name', '=', '"Homeless Services Coordinator"'],
+              ['Case_CaseContact_Contact_01_Contact_RelationshipCache_Contact_01.case_id', '=', 'id'],
+            ],
+          ],
+          'where' => [['id', '=', $case['id']]],
+          'groupBy' => ['id'],
+        ],
+      ],
+      'display' => [
+        'type' => 'table',
+        'label' => 'testDisplay',
+        'settings' => [
+          'columns' => [
+            [
+              'key' => 'case_manager_name',
+              'label' => 'Case Manager',
+              'type' => 'field',
+              'link' => [
+                'entity' => 'Contact',
+                'action' => 'view',
+                'join' => 'Case_CaseContact_Contact_01_Contact_RelationshipCache_Contact_01',
+              ],
+            ],
+            [
+              'type' => 'buttons',
+              'links' => [
+                [
+                  'entity' => 'Contact',
+                  'action' => 'view',
+                  'join' => 'Case_CaseContact_Contact_01_Contact_RelationshipCache_Contact_01',
+                  'text' => 'View Contact Button',
+                ],
+              ],
+            ],
+            [
+              'type' => 'menu',
+              'links' => [
+                [
+                  'entity' => 'Contact',
+                  'action' => 'view',
+                  'join' => 'Case_CaseContact_Contact_01_Contact_RelationshipCache_Contact_01',
+                  'text' => 'View Contact Menu',
+                ],
+              ],
+            ],
+          ],
+        ],
+      ],
+    ];
+    $result = civicrm_api4('SearchDisplay', 'run', $params);
+    $this->assertNotEmpty($result[0]['columns'][0]['links']);
+    $this->assertStringContainsString("cid=$uid", $result[0]['columns'][0]['links'][0]['url']);
+    $this->assertNotEmpty($result[0]['columns'][1]['links']);
+    $this->assertStringContainsString("cid=$uid", $result[0]['columns'][1]['links'][0]['url']);
+    $this->assertNotEmpty($result[0]['columns'][2]['links']);
+    $this->assertStringContainsString("cid=$uid", $result[0]['columns'][2]['links'][0]['url']);
   }
 
   public function testRelatedContactSearch(): void {
@@ -4423,6 +4560,125 @@ class SearchRunTest extends Api4TestBase implements TransactionalInterface {
     $result = civicrm_api4('SearchDisplay', 'run', $params);
     $returnedIds = array_column(array_column($result->getArrayCopy(), 'data'), 'id');
     $this->assertContains($childGroup['id'], $returnedIds, 'Matching child group should be returned when filtering by title');
+  }
+
+  public function testMultiEntityAndGroupByRowKeys(): void {
+    $lastName = uniqid(__FUNCTION__);
+    $cids = $this->saveTestRecords('Contact', [
+      'records' => [
+        ['first_name' => 'Fred'],
+        ['first_name' => 'Ford'],
+      ],
+      'defaults' => ['last_name' => $lastName],
+    ])->column('id');
+
+    $emailIds = $this->saveTestRecords('Email', [
+      'records' => [
+        ['contact_id' => $cids[0], 'email' => 'fred1@example.com'],
+        ['contact_id' => $cids[0], 'email' => 'fred2@example.com'],
+        ['contact_id' => $cids[1], 'email' => 'ford1@example.com'],
+      ],
+    ])->column('id');
+
+    // 1. Group By contact_id.id (dev/core#6894): row.key, return:'id', and download rowKeys all use contact_id.id
+    $groupedParams = [
+      'checkPermissions' => FALSE,
+      'savedSearch' => [
+        'api_entity' => 'Email',
+        'api_params' => [
+          'version' => 4,
+          'select' => ['contact_id.id', 'COUNT(id) AS COUNT_id'],
+          'where' => [['contact_id.last_name', '=', $lastName]],
+          'groupBy' => ['contact_id.id'],
+        ],
+      ],
+      'display' => [
+        'type' => 'table',
+        'label' => __FUNCTION__,
+        'settings' => [
+          'actions' => TRUE,
+          'columns' => [
+            ['type' => 'field', 'key' => 'contact_id.id', 'label' => 'Contact ID'],
+            ['type' => 'field', 'key' => 'COUNT_id', 'label' => 'Emails'],
+          ],
+          'sort' => [['contact_id.id', 'ASC']],
+        ],
+      ],
+    ];
+    $groupedPage = civicrm_api4('SearchDisplay', 'run', $groupedParams + ['return' => 'page:1']);
+    $this->assertSame($cids, $groupedPage->column('key'));
+    $groupedIds = civicrm_api4('SearchDisplay', 'run', $groupedParams + ['return' => 'id']);
+    $this->assertSame($cids, (array) $groupedIds);
+
+    $groupedDownload = (array) civicrm_api4('SearchDisplay', 'download', $groupedParams + [
+      'format' => 'array',
+      'rowKeys' => [$cids[1]],
+    ]);
+    $this->assertCount(2, $groupedDownload);
+    $this->assertSame($cids[1], $groupedDownload[1][0]);
+
+    // 2. Multi-entity join without groupBy: composite row.key + in-row joined task link + download rowKeys
+    $multiParams = [
+      'checkPermissions' => FALSE,
+      'savedSearch' => [
+        'api_entity' => 'Contact',
+        'api_params' => [
+          'version' => 4,
+          'select' => ['id', 'first_name', 'Contact_Email_contact_id_01.email'],
+          'where' => [['last_name', '=', $lastName]],
+          'join' => [
+            ['Email AS Contact_Email_contact_id_01', 'INNER', ['id', '=', 'Contact_Email_contact_id_01.contact_id']],
+          ],
+        ],
+      ],
+      'display' => [
+        'type' => 'table',
+        'label' => __FUNCTION__,
+        'settings' => [
+          'actions' => TRUE,
+          'actions_entities' => ['', 'Contact_Email_contact_id_01'],
+          'columns' => [
+            ['type' => 'field', 'key' => 'first_name', 'label' => 'First Name'],
+            ['type' => 'field', 'key' => 'Contact_Email_contact_id_01.email', 'label' => 'Email'],
+            [
+              'type' => 'links',
+              'links' => [
+                ['entity' => 'Email', 'join' => 'Contact_Email_contact_id_01', 'task' => 'delete'],
+              ],
+            ],
+          ],
+          'sort' => [['Contact_Email_contact_id_01.id', 'ASC']],
+        ],
+      ],
+    ];
+    $expectedKeys = [
+      "{$cids[0]},{$emailIds[0]}",
+      "{$cids[0]},{$emailIds[1]}",
+      "{$cids[1]},{$emailIds[2]}",
+    ];
+    $multiPage = civicrm_api4('SearchDisplay', 'run', $multiParams + ['return' => 'page:1']);
+    $this->assertSame($expectedKeys, $multiPage->column('key'));
+    $this->assertSame('Contact_Email_contact_id_01:delete', $multiPage[0]['columns'][2]['links'][0]['task']);
+
+    $multiIds = civicrm_api4('SearchDisplay', 'run', $multiParams + ['return' => 'id']);
+    $this->assertSame($expectedKeys, (array) $multiIds);
+
+    $multiDownload = (array) civicrm_api4('SearchDisplay', 'download', $multiParams + [
+      'format' => 'array',
+      'rowKeys' => ["{$cids[0]},{$emailIds[1]}"],
+    ]);
+    $this->assertCount(2, $multiDownload);
+    $this->assertSame('fred2@example.com', $multiDownload[1][1]);
+
+    // 3. Task link on an aggregated join must NOT fall back to the main entity's task
+    $aggLinkParams = $multiParams;
+    $aggLinkParams['savedSearch']['api_params']['select'] = ['id', 'first_name', 'GROUP_CONCAT(Contact_Email_contact_id_01.email) AS emails'];
+    $aggLinkParams['savedSearch']['api_params']['groupBy'] = ['id'];
+    $aggLinkParams['display']['settings']['actions_entities'] = [''];
+    $aggLinkParams['display']['settings']['columns'][1]['key'] = 'emails';
+    $aggLinkParams['display']['settings']['sort'] = [['id', 'ASC']];
+    $aggLinkPage = civicrm_api4('SearchDisplay', 'run', $aggLinkParams + ['return' => 'page:1']);
+    $this->assertEmpty($aggLinkPage[0]['columns'][2]['links']);
   }
 
 }

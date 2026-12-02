@@ -87,7 +87,7 @@ class CRM_Event_Form_Registration extends CRM_Core_Form {
         // 'skip' (see AdditionalParticipant::buildQuickForm()) - if that's
         // the button this participant page was submitted with, they've
         // opted out and their price selection must not be counted.
-        if (substr($this->controller->getButtonName($pageName), -4) !== 'skip') {
+        if (!str_ends_with($this->controller->getButtonName($pageName), 'skip')) {
           $allSubmittedValues[$pageName] = $this->controller->exportValues($pageName);
         }
       }
@@ -928,7 +928,7 @@ class CRM_Event_Form_Registration extends CRM_Core_Form {
       }
       else {
         foreach ($participantRecord as $name => $dontCare) {
-          if (substr($name, 0, 5) == 'email') {
+          if (str_starts_with($name, 'email')) {
             $mail = $name;
             break;
           }
@@ -1584,7 +1584,7 @@ class CRM_Event_Form_Registration extends CRM_Core_Form {
   public function checkTemplateFileExists($suffix = NULL) {
     if ($this->_eventId) {
       $templateName = $this->_name;
-      if (substr($templateName, 0, 12) == 'Participant_') {
+      if (str_starts_with($templateName, 'Participant_')) {
         $templateName = 'AdditionalParticipant';
       }
 
@@ -2003,10 +2003,12 @@ class CRM_Event_Form_Registration extends CRM_Core_Form {
 
   /**
    * Get the status to register a participant with if their registration
-   * is paid, the order has a non-zero total, and either is pay-later or is
-   * otherwise not resolved to a definite payment outcome within this
-   * request (a noReturn processor, which does not confirm payment
-   * synchronously).
+   * is paid and the order has a non-zero total.
+   *
+   * The participant is saved before the payment is attempted, so they stay
+   * pending until the payment completes the order, which updates them to
+   * 'Registered'. If the payment fails they are not counted towards the
+   * event's capacity.
    *
    * @param int $participantNumber
    *
@@ -2022,9 +2024,6 @@ class CRM_Event_Form_Registration extends CRM_Core_Form {
       return NULL;
     }
     $isPayLater = $this->getIsPayLaterForParticipant($participantNumber);
-    if (!($isPayLater || $this->getPaymentProcessorObject()->supports('noReturn'))) {
-      return NULL;
-    }
     return CRM_Core_PseudoConstant::getKey('CRM_Event_DAO_Participant', 'status_id', $isPayLater ? 'Pending from pay later' : 'Pending from incomplete transaction');
   }
 
@@ -2175,7 +2174,7 @@ class CRM_Event_Form_Registration extends CRM_Core_Form {
           // get an email if one exists for the participant
           $participantEmail = '';
           foreach (array_keys($value) as $valueName) {
-            if (substr($valueName, 0, 6) == 'email-') {
+            if (str_starts_with($valueName, 'email-')) {
               $participantEmail = $value[$valueName];
             }
           }
@@ -2359,7 +2358,8 @@ class CRM_Event_Form_Registration extends CRM_Core_Form {
         foreach ($this->_priceSet['fields'] as $key => $val) {
           foreach ($val['options'] as $keys => $values) {
             if ($values['is_default']) {
-              if (!in_array(get_class($this), ['CRM_Event_Form_Task_Register']) && !empty($values['is_full'])) {
+              // Front-end registration forms never preselect a full option.
+              if (!empty($values['is_full'])) {
                 continue;
               }
 

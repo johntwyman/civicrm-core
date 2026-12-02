@@ -8,6 +8,7 @@ use Civi\Api4\Contact;
 use Civi\Api4\Individual;
 use Civi\Api4\Organization;
 use Civi\Test\HeadlessInterface;
+use Civi\Test\Invasive;
 use Civi\Test\TransactionalInterface;
 use Civi\Api4\Mailing;
 
@@ -25,6 +26,21 @@ class AbstractRunActionTest extends \PHPUnit\Framework\TestCase implements Headl
   public function tearDown(): void {
     CustomGroup::delete(FALSE)->addWhere('name', '=', 'Foods')->execute();
     parent::tearDown();
+  }
+
+  /**
+   * Where-clause values should ignore expressions containing functions.
+   */
+  public function testGetWhereClauseValuesSkipsExpressions(): void {
+    $run = new \Civi\Api4\Action\SearchDisplay\Run('SearchDisplay', 'run');
+    Invasive::set([$run, '_apiParams'], [
+      'where' => [
+        ['contact_type:name', '=', 'Individual'],
+        ['GROUP_CONCAT(contact_a.id)', '=', '1,2,3'],
+      ],
+    ]);
+
+    $this->assertSame(['contact_type:name' => 'Individual'], Invasive::call([$run, 'getWhereClauseValues']));
   }
 
   public function testReplaceTokens() {
@@ -576,6 +592,66 @@ class AbstractRunActionTest extends \PHPUnit\Framework\TestCase implements Headl
     $this->assertContains('schedule.entity_status:label', $selectKeys);
     $this->assertContains('schedule.entity_value', $selectKeys);
     $this->assertContains('schedule.mapping_id', $selectKeys);
+  }
+
+  public function testCheckLinkConditionsWithLogicalOperators(): void {
+    $run = new \Civi\Api4\Action\SearchDisplay\Run('SearchDisplay', 'run');
+    $run->setCheckPermissions(FALSE);
+    $run->setSavedSearch([
+      'api_entity' => 'Group',
+      'api_params' => [
+        'version' => 4,
+        'select' => ['id'],
+        'join' => [['Group AS Group_1', 'LEFT', ['id', '=', 'Group_1.id']]],
+      ],
+    ]);
+
+    // A task on a joined entity is only offered when a column of the display links to it.
+    $run->setDisplay([
+      'type' => 'table',
+      'settings' => [
+        'columns' => [
+          [
+            'type' => 'links',
+            'links' => [
+              [
+                'path' => '',
+                'entity' => 'Group',
+                'task' => 'refresh',
+                'join' => 'Group_1',
+              ],
+            ],
+          ],
+        ],
+      ],
+    ]);
+    Invasive::call([$run, 'preprocessLinks']);
+    $link = Invasive::get([$run, 'display'])['settings']['columns'][0]['links'][0];
+    $this->assertSame(
+      [['OR', [['Group_1.saved_search_id', 'IS NOT EMPTY'], ['Group_1.children', 'IS NOT NULL']]]],
+      $link['conditions']
+    );
+    $this->assertSame(
+      ['Group_1.id', 'Group_1.saved_search_id', 'Group_1.children'],
+      Invasive::call([$run, 'getLinkTokens'], [$link])
+    );
+
+    $orLink = [
+      'conditions' => [
+        ['OR', [['saved_search_id', 'IS NOT EMPTY'], ['children', 'IS NOT NULL']]],
+      ],
+    ];
+    $this->assertFalse(Invasive::call([$run, 'checkLinkConditions'], [$orLink, ['saved_search_id' => NULL, 'children' => NULL]]));
+    $this->assertTrue(Invasive::call([$run, 'checkLinkConditions'], [$orLink, ['saved_search_id' => 5, 'children' => NULL]]));
+    $this->assertTrue(Invasive::call([$run, 'checkLinkConditions'], [$orLink, ['saved_search_id' => NULL, 'children' => '1,2']]));
+
+    $notLink = [
+      'conditions' => [
+        ['NOT', [['saved_search_id', 'IS NOT EMPTY']]],
+      ],
+    ];
+    $this->assertTrue(Invasive::call([$run, 'checkLinkConditions'], [$notLink, ['saved_search_id' => NULL]]));
+    $this->assertFalse(Invasive::call([$run, 'checkLinkConditions'], [$notLink, ['saved_search_id' => 5]]));
   }
 
 }

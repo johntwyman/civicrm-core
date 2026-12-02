@@ -900,7 +900,7 @@ class CRM_Contribute_Form_ContributionBase extends CRM_Core_Form {
     //Hence, assign the existing location type email by iterating through the params.
     if ($this->_emailExists && empty($this->_params["email-{$this->_bltID}"])) {
       foreach ($this->_params as $key => $val) {
-        if (substr($key, 0, 6) === 'email-') {
+        if (str_starts_with($key, 'email-')) {
           $this->assign('email', $this->_params[$key]);
           break;
         }
@@ -917,8 +917,8 @@ class CRM_Contribute_Form_ContributionBase extends CRM_Core_Form {
    * @param int $id
    * @param string $name
    * @param bool $viewOnly
-   * @param null $profileContactType
-   * @param array $fieldTypes
+   * @param string|null $profileContactType
+   * @param string[]|null $fieldTypes
    */
   public function buildCustom($id, $name, $viewOnly = FALSE, $profileContactType = NULL, $fieldTypes = NULL) {
     if ($id) {
@@ -951,7 +951,7 @@ class CRM_Contribute_Form_ContributionBase extends CRM_Core_Form {
       if ($fields) {
         // determine if email exists in profile so we know if we need to manually insert CRM-2888, CRM-15067
         foreach ($fields as $key => $field) {
-          if (substr($key, 0, 6) == 'email-' &&
+          if (str_starts_with($key, 'email-') &&
               !in_array($profileContactType, ['honor', 'onbehalf'])
           ) {
             $this->_emailExists = TRUE;
@@ -1708,7 +1708,7 @@ class CRM_Contribute_Form_ContributionBase extends CRM_Core_Form {
             // CRM-14051 - membership_type.relationship_type_id is a CTRL-A padded string w one or more ID values.
             // Convert to comma separated list.
             $inheritedRelTypes = implode(',', CRM_Utils_Array::explodePadded($membershipType->relationship_type_id) ?? []);
-            $permContacts = CRM_Contact_BAO_Relationship::getPermissionedContacts($this->getAuthenticatedContactID(), $membershipType->relationship_type_id);
+            $permContacts = CRM_Contact_BAO_Relationship::getPermissionedContacts($this->getAuthenticatedContactID(), $inheritedRelTypes);
             if (array_key_exists($membership->contact_id, $permContacts)) {
               $this->_membershipContactID = $membership->contact_id;
               $validMembership = TRUE;

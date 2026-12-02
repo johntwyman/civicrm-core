@@ -568,7 +568,7 @@ class CRM_Activity_BAO_Activity extends CRM_Activity_DAO_Activity {
    *    - contact_id  int            contact_id whose activities we want to retrieve
    *    - offset      int            which row to start from ?
    *    - rowCount    int            how many rows to fetch
-   *    - sort        object|array   object or array describing sort order for sql query.
+   *    - sort        string|CRM_Utils_Sort|null  sort order string or object for the sql query.
    *    - admin       boolean        if contact is admin
    *    - caseId      int            case ID
    *    - context     string         page on which selector is build
@@ -591,7 +591,7 @@ class CRM_Activity_BAO_Activity extends CRM_Activity_DAO_Activity {
     }
 
     if (!empty($params['sort'])) {
-      if (is_a($params['sort'], 'CRM_Utils_Sort')) {
+      if ($params['sort'] instanceof CRM_Utils_Sort) {
         $order = $params['sort']->orderBy();
       }
       elseif (trim($params['sort'])) {
@@ -2168,22 +2168,14 @@ INNER JOIN  civicrm_option_group grp ON (grp.id = option_group_id AND grp.name =
    */
   public static function copyExtendedActivityData($params) {
     // attach custom data to the new activity
-    $customParams = $htmlType = [];
+    $customParams = [];
     $customValues = CRM_Core_BAO_CustomValueTable::getEntityValues($params['activityID'], 'Activity');
 
     if (!empty($customValues)) {
-      $fieldIds = implode(', ', array_keys($customValues));
-      $sql = "SELECT id FROM civicrm_custom_field WHERE html_type = 'File' AND id IN ( {$fieldIds} )";
-      $result = CRM_Core_DAO::executeQuery($sql);
-
-      while ($result->fetch()) {
-        $htmlType[] = $result->id;
-      }
-
       foreach ($customValues as $key => $value) {
         if ($value !== NULL) {
           // CRM-10542
-          if (in_array($key, $htmlType)) {
+          if ((CRM_Core_BAO_CustomField::getField((int) $key)['html_type'] ?? NULL) === 'File') {
             $fileValues = CRM_Core_BAO_File::path($value, $params['activityID']);
             $customParams["custom_{$key}_-1"] = [
               'name' => $fileValues[0],

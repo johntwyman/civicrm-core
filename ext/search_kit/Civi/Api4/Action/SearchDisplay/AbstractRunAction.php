@@ -87,6 +87,18 @@ abstract class AbstractRunAction extends \Civi\Api4\Generic\AbstractAction {
   private $_afform;
 
   /**
+   * @var bool
+   */
+  private $_linksPreprocessed = FALSE;
+
+  /**
+   * Directive filters of the display instance this request belongs to.
+   *
+   * @var array|null
+   */
+  private ?array $_instanceFilters = NULL;
+
+  /**
    * @var array
    */
   private $tasks;
@@ -170,14 +182,10 @@ abstract class AbstractRunAction extends \Civi\Api4\Generic\AbstractAction {
    * Transforms each row into an array of raw data and an array of formatted columns
    *
    * @param iterable $result
-   * @return array{data: array, columns: array, key: int, cssClass: string}[]
+   * @return array{data: array, columns: array, key: int|string, cssClass: string}[]
    */
   protected function formatResult(iterable $result): array {
     $rows = [];
-    $keyName = $this->getRowKeyName();
-    if ($this->savedSearch['api_entity'] === 'RelationshipCache') {
-      $keyName = 'relationship_id';
-    }
     foreach ($result as $index => $record) {
       $data = $columns = [];
       foreach ($this->getSelectClause() as $key => $item) {
@@ -194,8 +202,9 @@ abstract class AbstractRunAction extends \Civi\Api4\Generic\AbstractAction {
       if ($style) {
         $row['cssClass'] = implode(' ', $style);
       }
-      if (isset($record[$keyName])) {
-        $row['key'] = $record[$keyName];
+      $rowKey = $this->getRowKey($record);
+      if (isset($rowKey)) {
+        $row['key'] = $rowKey;
       }
       $rows[] = $row;
     }
@@ -857,11 +866,12 @@ abstract class AbstractRunAction extends \Civi\Api4\Generic\AbstractAction {
       }
       $idField = CoreUtil::getIdFieldName($link['entity']);
       $idKey = $this->getIdKeyName($link['entity']);
-      $id = $data[$link['prefix'] . $idKey] ?? NULL;
+      $idPath = !empty($link['key']) ? $link['key'] : ($link['prefix'] . $idKey);
+      $id = $data[$idPath] ?? NULL;
       if ($id) {
         $values = [$idField => $id];
         // If not aggregated, add other values to help checkAccess be efficient
-        if (!is_array($data[$link['prefix'] . $idKey])) {
+        if (!is_array($id)) {
           $values += \CRM_Utils_Array::filterByPrefix($data, $link['prefix']);
         }
         // These 2 lines are the heart of the `checkAccess` api action.
@@ -933,12 +943,13 @@ abstract class AbstractRunAction extends \Civi\Api4\Generic\AbstractAction {
    * @return bool
    */
   protected function checkLinkConditions(array $link, array $data, ?int $rowCount = NULL): bool {
-    foreach ($link['conditions'] ?? [] as $condition) {
-      if (!$this->checkLinkCondition($condition, $data, $rowCount)) {
-        return FALSE;
-      }
+    if (empty($link['conditions'])) {
+      return TRUE;
     }
-    return TRUE;
+    $conditions = in_array($link['conditions'][0] ?? NULL, ['AND', 'OR', 'NOT'], TRUE) ? $link['conditions'] : ['AND', $link['conditions']];
+    return $this->walkFilters($data, $conditions, function($row, $condition) use ($rowCount) {
+      return $this->checkLinkCondition($condition, $row, $rowCount);
+    });
   }
 
   /**
@@ -1026,6 +1037,7 @@ abstract class AbstractRunAction extends \Civi\Api4\Generic\AbstractAction {
         $this->preprocessLink($button);
       }
     }
+    $this->_linksPreprocessed = TRUE;
   }
 
   /**
@@ -1052,6 +1064,7 @@ abstract class AbstractRunAction extends \Civi\Api4\Generic\AbstractAction {
         $link['path'] = preg_replace('/&/', '?', $link['path'], 1);
       }
     }
+    $task = NULL;
     if ($entity && CoreUtil::entityExists($entity)) {
       $idKey = $this->getIdKeyName($entity);
       // Hack to support links to relationships
@@ -1083,7 +1096,8 @@ abstract class AbstractRunAction extends \Civi\Api4\Generic\AbstractAction {
       }
       // Process task links
       elseif (!$link['path'] && !empty($link['task'])) {
-        $task = $this->getTask($link['task']);
+        $taskKey = !empty($link['join']) && !str_starts_with($link['task'], $link['join'] . ':') ? $link['join'] . ':' . $link['task'] : $link['task'];
+        $task = $this->getTask($taskKey);
         $link['conditions'] = array_merge($link['conditions'], $task['conditions'] ?? []);
         // Convert legacy tasks (which have a url)
         if (!empty($task['crmPopup'])) {
@@ -1093,7 +1107,7 @@ abstract class AbstractRunAction extends \Civi\Api4\Generic\AbstractAction {
           $idsKey = array_search("ids.join(',')", $data);
           unset($data[$idsKey], $link['task']);
           $amp = strpos($link['path'], '?') ? '&' : '?';
-          $link['path'] .= $amp . $idsKey . '=[' . $link['prefix'] . $idKey . ']';
+          $link['path'] .= $amp . $idsKey . '=[' . ($task['idField'] ?? ($link['prefix'] . $idKey)) . ']';
           // Add the rest of the data items
           foreach ($data as $dataKey => $dataRaw) {
             $link['path'] .= '&' . $dataKey . '=' . \CRM_Utils_JS::decode($dataRaw);
@@ -1103,19 +1117,23 @@ abstract class AbstractRunAction extends \Civi\Api4\Generic\AbstractAction {
           if (!strlen($link['title'])) {
             $link['title'] = $task['title'];
           }
+          $link['task'] = $task['name'];
           // Fill in the api action if known, for the sake of $this->checkLinkAccess
           $link['action'] = $task['apiBatch']['action'] ?? NULL;
           // Used by inlineEdit action when running inline tasks
           $link['api_params'] = $task['apiBatch']['params'] ?? [];
         }
+        elseif (!$task) {
+          unset($link['task']);
+        }
       }
-      $link['key'] = $link['prefix'] . $idKey;
+      $link['key'] = $task['idField'] ?? ($link['prefix'] . $idKey);
     }
     // Add join prefix to predefined conditions
-    foreach ($link['conditions'] as &$condition) {
-      if (!empty($condition[0]) && $condition[0] !== 'check user permission') {
+    if ($link['prefix']) {
+      $this->walkConditionLeaves($link['conditions'], function(array &$condition) use ($link) {
         $condition[0] = $link['prefix'] . $condition[0];
-      }
+      });
     }
     // Backward-compat: search displays created prior to 6.4 only supported 1 condition
     if (!empty($link['condition'])) {
@@ -1131,16 +1149,36 @@ abstract class AbstractRunAction extends \Civi\Api4\Generic\AbstractAction {
    * @return array
    */
   private function getLinkTokens(array $link): array {
+    // Link paths are only resolved by preprocessLinks(); without it there are no tokens to add
+    if (!$this->_linksPreprocessed) {
+      return [];
+    }
     $tokens = [];
     if (!$link['path'] && !empty($link['task'])) {
-      $tokens[] = $link['prefix'] . $this->getIdKeyName($link['entity']);
+      $tokens[] = !empty($link['key']) ? $link['key'] : ($link['prefix'] . $this->getIdKeyName($link['entity']));
     }
-    foreach ($link['conditions'] ?? [] as $condition) {
-      if (!empty($condition[0]) && $condition[0] !== 'check user permission') {
-        $tokens[] = $condition[0];
+    $conditions = $link['conditions'] ?? [];
+    $this->walkConditionLeaves($conditions, function(array $condition) use (&$tokens) {
+      $tokens[] = $condition[0];
+    });
+    return array_merge($tokens, $this->getTokens($link['path'] . $link['text'] . $link['title']));
+  }
+
+  /**
+   * Recursively visit each leaf clause in a link's conditions tree.
+   *
+   * @param array $conditions
+   * @param callable $fn
+   */
+  private function walkConditionLeaves(array &$conditions, callable $fn): void {
+    foreach ($conditions as &$condition) {
+      if (in_array($condition[0] ?? NULL, ['AND', 'OR', 'NOT'], TRUE) && is_array($condition[1] ?? NULL)) {
+        $this->walkConditionLeaves($condition[1], $fn);
+      }
+      elseif (!empty($condition[0]) && $condition[0] !== 'check user permission') {
+        $fn($condition);
       }
     }
-    return array_merge($tokens, $this->getTokens($link['path'] . $link['text'] . $link['title']));
   }
 
   /**
@@ -1692,12 +1730,11 @@ abstract class AbstractRunAction extends \Civi\Api4\Generic\AbstractAction {
       }
     }
 
-    // Add primary key field if actions, draggable, or editable are enabled
-    // (only needed for non-dao entities, as Api4SelectQuery will auto-add the id)
-    if (!CoreUtil::isType($this->savedSearch['api_entity'], 'DAOEntity') &&
-      ($isEditable  || !empty($this->display['settings']['actions']) || !empty($this->display['settings']['draggable']))
-    ) {
-      $this->addSelectExpression(CoreUtil::getIdFieldName($this->savedSearch['api_entity']));
+    // Add primary key fields if actions, draggable, or editable are enabled
+    if ($isEditable || !empty($this->display['settings']['actions']) || !empty($this->display['settings']['draggable'])) {
+      foreach ($this->getRowKeyFields() as $idField) {
+        $this->addSelectExpression($idField);
+      }
     }
 
     // Add fields referenced via token
@@ -1851,14 +1888,15 @@ abstract class AbstractRunAction extends \Civi\Api4\Generic\AbstractAction {
    * @return string
    */
   protected function getJoinFromAlias(string $alias) {
+    $matchedJoin = '';
     $result = '';
     foreach ($this->_apiParams['join'] ?? [] as $join) {
       $joinName = explode(' AS ', $join[0])[1];
-      if (str_starts_with($alias, $joinName)) {
-        $parsed = $joinName . '.' . substr($alias, strlen($joinName) + 1);
+      if (str_starts_with($alias, $joinName . '_')) {
         // Ensure we are using the longest match
-        if (strlen($parsed) > strlen($result)) {
-          $result = $parsed;
+        if (strlen($joinName) > strlen($matchedJoin)) {
+          $matchedJoin = $joinName;
+          $result = $joinName . '.' . substr($alias, strlen($joinName) + 1);
         }
       }
     }
@@ -1926,6 +1964,16 @@ abstract class AbstractRunAction extends \Civi\Api4\Generic\AbstractAction {
    * @throws UnauthorizedException
    */
   private function getInstanceFilters(array $searchDisplay): array {
+    // Matched once per request: applying the literal filters removes them from $this->filters
+    return $this->_instanceFilters ??= $this->matchInstanceFilters($searchDisplay);
+  }
+
+  /**
+   * @param array $searchDisplay
+   * @return array
+   * @throws UnauthorizedException
+   */
+  private function matchInstanceFilters(array $searchDisplay): array {
     $instances = [];
     foreach ($searchDisplay['instanceFilters'] ?? [] as $filterAttr) {
       $isObject = $filterAttr && is_string($filterAttr) && $filterAttr[0] === '{';
@@ -2161,25 +2209,11 @@ abstract class AbstractRunAction extends \Civi\Api4\Generic\AbstractAction {
   private function getWhereClauseValues(): array {
     $values = [];
     foreach ($this->_apiParams['where'] as $clause) {
-      if (count($clause) > 2 && $clause[1] === '=' && empty($clause[3]) && !str_contains('(', $clause[0])) {
+      if (count($clause) > 2 && $clause[1] === '=' && empty($clause[3]) && !str_contains($clause[0], '(')) {
         $values[$clause[0]] = $clause[2];
       }
     }
     return $values;
-  }
-
-  protected function getRowKeyName(): string {
-    // If grouping by a primary key, use that field
-    $groupBy = $this->savedSearch['api_params']['groupBy'] ?? [];
-    foreach ($groupBy as $fieldName) {
-      $field = $this->getField($fieldName);
-      if ($field && (CoreUtil::getIdFieldName($field['entity']) === $field['name'])) {
-        return $fieldName;
-      }
-    }
-    // Use primary key of main entity
-    $entityName = $this->savedSearch['api_entity'];
-    return CoreUtil::getIdFieldName($entityName);
   }
 
   /**

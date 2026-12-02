@@ -144,6 +144,16 @@ class CRM_Core_DAO extends DB_DataObject {
   protected $_options = [];
 
   /**
+   * Custom data to be saved by $this->save().
+   *
+   * Stored by save() so it is in the database before post-save events fire.
+   *
+   * @var array
+   * @internal
+   */
+  protected $_customParams = [];
+
+  /**
    * Class constructor.
    *
    * @return static
@@ -255,9 +265,7 @@ class CRM_Core_DAO extends DB_DataObject {
         'exception' => $e,
       ]);
     }
-    finally {
-      return $originalTimeLimit;
-    }
+    return $originalTimeLimit;
   }
 
   /**
@@ -815,15 +823,20 @@ class CRM_Core_DAO extends DB_DataObject {
     $primaryField = $this->getFirstPrimaryKey();
     if (!empty($this->$primaryField)) {
       if ($hook) {
-        $preEvent = new PreUpdate($this);
+        $preEvent = new PreUpdate($this, ['custom' => $this->_customParams]);
         $preEvent->eventID = $eventID;
         \Civi::dispatcher()->dispatch('civi.dao.preUpdate', $preEvent);
+        if (isset($preEvent->params['custom'])) {
+          $this->_customParams = $preEvent->params['custom'];
+        }
       }
 
+      $savedCustomParams = $this->_customParams;
       $result = $this->update();
+      $this->saveCustomParams('edit');
 
       if ($hook) {
-        $event = new PostUpdate($this, $result);
+        $event = new PostUpdate($this, $result, ['custom' => $savedCustomParams]);
         $event->eventID = $eventID;
         \Civi::dispatcher()->dispatch('civi.dao.postUpdate', $event);
       }
@@ -831,15 +844,20 @@ class CRM_Core_DAO extends DB_DataObject {
     }
     else {
       if ($hook) {
-        $preEvent = new PreUpdate($this);
+        $preEvent = new PreUpdate($this, ['custom' => $this->_customParams]);
         $preEvent->eventID = $eventID;
         \Civi::dispatcher()->dispatch("civi.dao.preInsert", $preEvent);
+        if (isset($preEvent->params['custom'])) {
+          $this->_customParams = $preEvent->params['custom'];
+        }
       }
 
+      $savedCustomParams = $this->_customParams;
       $result = $this->insert();
+      $this->saveCustomParams('create');
 
       if ($hook) {
-        $event = new PostUpdate($this, $result);
+        $event = new PostUpdate($this, $result, ['custom' => $savedCustomParams]);
         $event->eventID = $eventID;
         \Civi::dispatcher()->dispatch("civi.dao.postInsert", $event);
       }
@@ -850,6 +868,37 @@ class CRM_Core_DAO extends DB_DataObject {
     }
 
     return $this;
+  }
+
+  /**
+   * Get custom parameters staged to be saved.
+   *
+   * @return array
+   */
+  public function getCustomParams(): array {
+    return $this->_customParams;
+  }
+
+  /**
+   * Set custom parameters to be saved by save().
+   *
+   * @param array $customParams
+   * @return static
+   */
+  public function setCustomParams(array $customParams): static {
+    $this->_customParams = $customParams;
+    return $this;
+  }
+
+  /**
+   * @param string $op
+   *   'create' or 'edit'.
+   */
+  protected function saveCustomParams(string $op): void {
+    if ($this->_customParams) {
+      CRM_Core_BAO_CustomValueTable::store($this->_customParams, $this->tableName(), $this->{$this->getFirstPrimaryKey()}, $op);
+      $this->_customParams = [];
+    }
   }
 
   /**
@@ -1148,11 +1197,10 @@ class CRM_Core_DAO extends DB_DataObject {
     if (empty($values[$idField]) && array_key_exists('name', $fields) && empty($values['name'])) {
       $instance->makeNameFromLabel();
     }
-    $instance->save();
-
     if (!empty($record['custom']) && is_array($record['custom'])) {
-      CRM_Core_BAO_CustomValueTable::store($record['custom'], static::getTableName(), $instance->$idField, $op);
+      $instance->setCustomParams($record['custom']);
     }
+    $instance->save();
 
     \CRM_Utils_Hook::post($op, $entityName, $instance->$idField, $instance, $record);
 
@@ -2126,21 +2174,15 @@ LIKE %1
       return [];
     }
 
-    // Identify File-type fields so we can duplicate them rather than share the file.
-    $htmlType = [];
-    $fieldIds = implode(', ', array_keys($customValues));
-    $result = CRM_Core_DAO::executeQuery("SELECT id FROM civicrm_custom_field WHERE html_type = 'File' AND id IN ( {$fieldIds} )");
-    while ($result->fetch()) {
-      $htmlType[] = $result->id;
-    }
-
     $customParams = [];
     foreach ($customValues as $field => $value) {
-      if ($value === NULL && $targetEntityID && !in_array($field, $htmlType)) {
+      // Identify File-type fields so we can duplicate them rather than share the file.
+      $isFile = (CRM_Core_BAO_CustomField::getField((int) $field)['html_type'] ?? NULL) === 'File';
+      if ($value === NULL && $targetEntityID && !$isFile) {
         $customParams["custom_{$field}_-1"] = '';
       }
       elseif ($value !== NULL) {
-        if (in_array($field, $htmlType)) {
+        if ($isFile) {
           $fileValues = CRM_Core_BAO_File::path($value, $sourceEntityID);
           $customParams["custom_{$field}_-1"] = [
             'name' => CRM_Utils_File::duplicate($fileValues[0]),
@@ -2207,8 +2249,8 @@ LIKE %1
           $colName = $value['name'];
           $newObject->$colName = $object->$colName;
 
-          if (substr($name, -5) == '_date' ||
-            substr($name, -10) == '_date_time'
+          if (str_ends_with($name, '_date') ||
+            str_ends_with($name, '_date_time')
           ) {
             $newObject->$colName = CRM_Utils_Date::isoToMysql($newObject->$colName);
           }

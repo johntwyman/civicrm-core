@@ -1026,7 +1026,8 @@ LEFT JOIN  civicrm_country ON (civicrm_address.country_id = civicrm_country.id)
     // CRM-6181
     $where .= ' AND civicrm_contact.is_deleted = 0';
     if (!empty($params['membership_type_id']) && empty($params['relationship_type_id'])) {
-      $where .= self::membershipTypeToRelationshipTypes($params, $direction);
+      // Updates $params['relationship_type_id'], which is used below.
+      self::membershipTypeToRelationshipTypes($params, $direction);
     }
     if (!empty($params['relationship_type_id'])) {
       if (is_array($params['relationship_type_id'])) {
@@ -1606,8 +1607,8 @@ WHERE id IN ( {$contacts} )
    *
    * @param int $contactID
    *   contact id whose permissioned contacts are to be found.
-   * @param int $relTypeId
-   *   one or more relationship type id's.
+   * @param string|int $relTypeId
+   *   One relationship type id or a comma-separated list of them.
    * @param string $name
    * @param string $contactType
    *
@@ -1620,10 +1621,8 @@ WHERE id IN ( {$contacts} )
     $relationshipTypeClause = $contactTypeClause = '';
 
     if ($relTypeId) {
-      // @todo relTypeId is only ever passed in as an int. Change this to reflect that -
-      // probably being overly conservative by not doing so but working on stable release.
       $relationshipTypeClause = 'AND cr.relationship_type_id IN (%2) ';
-      $args[2] = [$relTypeId, 'String'];
+      $args[2] = [$relTypeId, 'CommaSeparatedIntegers'];
     }
 
     if ($contactType) {
@@ -1738,10 +1737,10 @@ AND cc.sort_name LIKE '%$name%'";
    * (as opposed to those who inherit a particular membership
    *
    * @param array $params
-   *   Api input array.
+   *   Api input array. Modified to set 'relationship_type_id'.
    * @param string $direction
    *
-   * @return array|void
+   * @return void
    * @throws \CRM_Core_Exception
    */
   public static function membershipTypeToRelationshipTypes(&$params, $direction = NULL) {
@@ -1755,7 +1754,7 @@ AND cc.sort_name LIKE '%$name%'";
       return NULL;
     }
     // if we don't have any contact data we can only filter on type
-    if (empty($params['contact_id']) && empty($params['contact_id_a']) && empty($params['contact_id_a'])) {
+    if (empty($params['contact_id']) && empty($params['contact_id_a']) && empty($params['contact_id_b'])) {
       $params['relationship_type_id'] = ['IN' => $relationshipTypes];
       return NULL;
     }
@@ -1763,6 +1762,7 @@ AND cc.sort_name LIKE '%$name%'";
       $relationshipDirections = (array) $membershipType['relationship_direction'];
       // if we have contact_id_a OR contact_id_b we can make a call here
       // if we have contact??
+      $types = [];
       foreach ($relationshipDirections as $index => $mtdirection) {
         if (isset($params['contact_id_a']) && $mtdirection == 'a_b' || $direction == 'a_b') {
           $types[] = $relationshipTypes[$index];
@@ -1773,9 +1773,6 @@ AND cc.sort_name LIKE '%$name%'";
       }
       if (!empty($types)) {
         $params['relationship_type_id'] = ['IN' => $types];
-      }
-      elseif (!empty($clauses)) {
-        return explode(' OR ', $clauses);
       }
       else {
         // effectively setting it to return no results

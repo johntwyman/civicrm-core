@@ -179,6 +179,10 @@ class CRM_Core_BAO_CustomGroup extends CRM_Core_DAO_CustomGroup {
    */
   public static function getAll(array $filters = [], ?int $permissionType = NULL, ?int $userId = NULL): array {
     $allGroups = self::loadAll();
+    if (isset($filters['id'])) {
+      $allGroups = array_intersect_key($allGroups, array_flip((array) $filters['id']));
+      unset($filters['id']);
+    }
     if (isset($permissionType)) {
       if (!in_array($permissionType, [CRM_Core_Permission::EDIT, CRM_Core_Permission::VIEW], TRUE)) {
         throw new CRM_Core_Exception('permissionType must be CRM_Core_Permission::VIEW or CRM_Core_Permission::EDIT');
@@ -1579,14 +1583,11 @@ class CRM_Core_BAO_CustomGroup extends CRM_Core_DAO_CustomGroup {
       return NULL;
     }
 
-    $tableName = CRM_Core_DAO::getFieldValue('CRM_Core_DAO_CustomGroup',
-      $gID,
-      'table_name'
-    );
+    $tableName = self::getGroup(['id' => $gID])['table_name'] ?? NULL;
 
     // Guard against missing tables (e.g. orphaned custom group records
     // where the backing table was dropped but the group record remains).
-    if (!CRM_Core_DAO::checkTableExists($tableName)) {
+    if (!$tableName || !CRM_Core_DAO::checkTableExists($tableName)) {
       return TRUE;
     }
 
@@ -1725,7 +1726,7 @@ class CRM_Core_BAO_CustomGroup extends CRM_Core_DAO_CustomGroup {
    */
   public static function getExtendsEntityColumnIdOptions(?string $fieldName = NULL, array $params = []) {
     $props = $params['values'] ?? [];
-    $ogId = CRM_Core_DAO::getFieldValue('CRM_Core_DAO_OptionGroup', 'custom_data_type', 'id', 'name');
+    $ogId = CRM_Core_BAO_OptionGroup::getIdByName('custom_data_type');
     $optionValues = CRM_Core_BAO_OptionValue::getOptionValuesArray($ogId);
 
     // There is no explicit link between the result in the custom_data_type group and the entity
@@ -1823,7 +1824,7 @@ class CRM_Core_BAO_CustomGroup extends CRM_Core_DAO_CustomGroup {
    * @throws \CRM_Core_Exception
    */
   public static function getEntityForGroup(string $groupName): string {
-    $extends = \CRM_Core_DAO::getFieldValue('CRM_Core_DAO_CustomGroup', $groupName, 'extends', 'name');
+    $extends = self::getGroup(['name' => $groupName])['extends'] ?? NULL;
     if (!$extends) {
       throw new \CRM_Core_Exception("Custom group $groupName not found");
     }
@@ -1833,16 +1834,15 @@ class CRM_Core_BAO_CustomGroup extends CRM_Core_DAO_CustomGroup {
   /**
    * Translate CustomGroup.extends to entity name.
    *
-   * CustomGroup.extends pretty much maps 1-1 with entity names, except for Individual, Organization & Household.
+   * CustomGroup.extends pretty much maps 1-1 with entity names, except for facades
+   * (e.g. Individual, Organization & Household) which map to their parent entity.
    * @param string $extends
    * @return string
    * @see self::getCustomGroupExtendsOptions
    */
   public static function getEntityFromExtends(string $extends): string {
-    if ($extends === 'Contact' || in_array($extends, \CRM_Contact_BAO_ContactType::basicTypes(TRUE))) {
-      return 'Contact';
-    }
-    return $extends;
+    // A custom group extending a facade (e.g. Individual) stores values for the parent entity (e.g. Contact)
+    return CoreUtil::resolveFacade($extends);
   }
 
   /**
@@ -1993,7 +1993,7 @@ class CRM_Core_BAO_CustomGroup extends CRM_Core_DAO_CustomGroup {
     }
     // Index by id to allow `cg_extend_objects` in the database to override this hardcoded list
     $options = array_column($options, NULL, 'id');
-    $ogId = CRM_Core_DAO::getFieldValue('CRM_Core_DAO_OptionGroup', 'cg_extend_objects', 'id', 'name');
+    $ogId = CRM_Core_BAO_OptionGroup::getIdByName('cg_extend_objects');
     $ogValues = CRM_Core_BAO_OptionValue::getOptionValuesArray($ogId);
     foreach ($ogValues as $ogValue) {
       if ($ogValue['is_active'] && \Civi\Schema\EntityRepository::tableExists($ogValue['name'])) {
@@ -2131,7 +2131,7 @@ class CRM_Core_BAO_CustomGroup extends CRM_Core_DAO_CustomGroup {
     if ($entityName === 'OptionValue' && !empty($entityValues['option_group_id'])) {
       $mode = 'pseudoconstant';
       $property = [
-        'option_group_name' => CRM_Core_DAO::getFieldValue('CRM_Core_DAO_OptionGroup', $entityValues['option_group_id']),
+        'option_group_name' => CRM_Core_BAO_OptionGroup::getNameById($entityValues['option_group_id']),
       ];
     }
     // E.g. event_id, financial_type_id, etc.

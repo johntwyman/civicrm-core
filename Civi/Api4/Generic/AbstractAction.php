@@ -11,6 +11,7 @@
  */
 namespace Civi\Api4\Generic;
 
+use Civi\API\Request;
 use Civi\Api4\Utils\CoreUtil;
 use Civi\Api4\Utils\FormattingUtil;
 use Civi\Api4\Utils\ReflectionUtils;
@@ -161,7 +162,7 @@ abstract class AbstractAction implements \ArrayAccess {
     else {
       $this->_actionName = $actionName;
     }
-    $this->_id = \Civi\API\Request::getNextId();
+    $this->_id = Request::getNextId();
   }
 
   /**
@@ -302,7 +303,7 @@ abstract class AbstractAction implements \ArrayAccess {
       ];
       // For actions like "getFields" and "getActions" they are not getting the entity itself.
       // So generic docs will make more sense like this:
-      if (substr($vars['action'], 0, 3) === 'get' && substr($vars['action'], -1) === 's') {
+      if (str_starts_with($vars['action'], 'get') && str_ends_with($vars['action'], 's')) {
         $vars['entity'] = lcfirst(substr($vars['action'], 3, -1));
       }
       foreach ($this->reflect()->getProperties(\ReflectionProperty::IS_PROTECTED) as $property) {
@@ -511,7 +512,7 @@ abstract class AbstractAction implements \ArrayAccess {
 
     if (empty(\Civi::$statics['Api4EntityFields'][$cacheKey])) {
       $allowedTypes = ['Field', 'Filter', 'Extra'];
-      $getFields = \Civi\API\Request::create($entityName, 'getFields', [
+      $getFields = Request::create($entityName, 'getFields', [
         'version' => 4,
         'checkPermissions' => FALSE,
         'action' => $actionName,
@@ -549,7 +550,7 @@ abstract class AbstractAction implements \ArrayAccess {
   protected function reloadResults(array $savedRecords, mixed $select = TRUE): array {
     $idField = CoreUtil::getIdFieldName($this->getEntityName());
     /** @var AbstractGetAction $get */
-    $get = \Civi\API\Request::create($this->getEntityName(), 'get', ['version' => 4]);
+    $get = Request::create($this->getEntityName(), 'get', ['version' => 4]);
     $get
       ->setCheckPermissions($this->getCheckPermissions())
       ->addWhere($idField, 'IN', array_column($savedRecords, $idField));
@@ -564,9 +565,10 @@ abstract class AbstractAction implements \ArrayAccess {
    *
    * @param $values
    * @return array
+   *   Names of the required fields missing from $values.
    * @throws \CRM_Core_Exception
    */
-  protected function checkRequiredFields($values) {
+  public function checkRequiredFields($values) {
     $unmatched = [];
     foreach ($this->entityFields() as $fieldName => $fieldInfo) {
       if (!isset($values[$fieldName]) || $values[$fieldName] === '') {
@@ -707,6 +709,10 @@ abstract class AbstractAction implements \ArrayAccess {
       $result = array_values(array_intersect($result, $uiLanguages));
     }
     return $result;
+  }
+
+  public function __clone() {
+    $this->_id = Request::getNextId();
   }
 
 }

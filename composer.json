@@ -38,24 +38,16 @@
   },
   "config": {
     "platform": {
-      "php": "8.1.2"
+      "php": "8.2"
     },
     "allow-plugins": {
       "civicrm/composer-compile-plugin": true,
       "civicrm/composer-downloads-plugin": true,
       "cweagans/composer-patches": true
-    },
-    "audit": {
-      "ignore": {
-        "PKSA-r15m-kszr-8n8q": "manually patched",
-        "PKSA-dxd5-wy68-pq29": "manually patched",
-        "PKSA-96jv-mtjg-g2v8": "manually patched",
-        "PKSA-zb3c-6qhx-m249": "manually patched"
-      }
     }
   },
   "require": {
-    "php": "^8.1.2",
+    "php": "^8.2",
     "ext-bcmath": "*",
     "ext-curl": "*",
     "ext-fileinfo": "*",
@@ -103,12 +95,11 @@
     "tplaner/when": "~3.1",
     "typo3/phar-stream-wrapper": "^3.0 || ^4.0",
     "brick/money": ">=0.9 <0.11",
-    "pear/mail_mime": "~1.10",
+    "pear/mail_mime": "~1.11.2",
     "pear/db": "~1.12.2",
     "civicrm/composer-compile-lib": "~0.6 || ~1.0",
-    "ezyang/htmlpurifier": "^4.13",
-    "phpoffice/phpspreadsheet": "^5 < 5.10",
-    "symfony/polyfill-php82": "^1.28",
+    "ezyang/htmlpurifier": "^4.19",
+    "phpoffice/phpspreadsheet": "^5.10",
     "symfony/polyfill-php83": "^1.0",
     "symfony/polyfill-php84": "^1.30",
     "symfony/polyfill-php85": "^1.0",
@@ -117,7 +108,8 @@
     "dmore/chrome-mink-driver": "^2.9",
     "pontedilana/php-weasyprint": "^0.13.0 || ^1 || ^2",
     "knplabs/knp-snappy": "^1.4",
-    "smarty/smarty": "^5.8.4"
+    "smarty/smarty": "^5.8.4",
+    "phpmyadmin/motranslator": "^6.0"
   },
   "scripts": {
     "post-install-cmd": [
@@ -258,6 +250,10 @@
       "jquery": {
         "url": "https://github.com/civicrm/jquery/archive/1.12.4-civicrm-1.2.zip"
       },
+      "jquery-form": {
+        "url": "https://registry.npmjs.org/jquery-form/-/jquery-form-4.6.1.tgz",
+        "ignore": [".*", "src", "package.json", "README.md"]
+      },
       "jquery-ui": {
         "url": "https://github.com/civicrm/jqueryui/archive/1.13.2-civicrm.zip"
       },
@@ -308,8 +304,8 @@
       "pear/mail_mime": {
         "Apply patch for CRM-3133 wordwrap body to be 750 characters to apply with RFC 2821": "https://download.civicrm.org/patches/38231167f0c789e0b368b38c1499973d562de65e87094b402156a6b928cc4c38/crm_3133.patch"
       },
-      "phpoffice/phpspreadsheet": {
-        "Apply backported security packages": "https://download.civicrm.org/patches/929f65845c4348d553997babe80d471ff3ad48237c91f0b9b0055757457bceba/security_patches.patch"
+      "phpmyadmin/motranslator": {
+        "Disable global function wrappers in src/functions.php to prevent __() collision with WordPress": "https://download.civicrm.org/patches/9f4d8eb72bbdef1a6cf6fe7093339ebfaf276ea9825e749837c18bec40b1977e/halt-functions.patch"
       },
       "zetacomponents/mail": {
         "CiviCRM Custom Patches for ZetaCompoents mail": "https://download.civicrm.org/patches/6e4bd36dd432a1e62830b0c757a3bac9645ea1cfc551db39798a88c06d66aaf3/100-filename.patch",

@@ -140,7 +140,7 @@ class ActionObjectProvider extends AutoService implements ProviderInterface {
         $this->resolveChainLinks($v, $result);
       }
     }
-    elseif (is_string($val) && strlen($val) > 1 && substr($val, 0, 1) === '$') {
+    elseif (is_string($val) && strlen($val) > 1 && str_starts_with($val, '$')) {
       $key = substr($val, 1);
       $val = $result[$key] ?? \CRM_Utils_Array::pathGet($result, explode('.', $key)) ?? $val;
     }
@@ -200,6 +200,9 @@ class ActionObjectProvider extends AutoService implements ProviderInterface {
       $event = GenericHookEvent::create(['entities' => &$entities]);
       \Civi::dispatcher()->dispatch('civi.api4.entityTypes', $event);
       $this->fillEntityDefaults($entities);
+      foreach (array_diff_key(\Civi\Schema\EntityRepository::getFacades(), $entities) as $facadeName => $facade) {
+        \Civi::log()->warning("Facade $facadeName has no APIv4 entity. Add a class Civi\\Api4\\$facadeName which extends the API class of {$facade['facade_of']}.");
+      }
       ksort($entities);
       $cache->set('api4.entities.info', $entities);
     }
