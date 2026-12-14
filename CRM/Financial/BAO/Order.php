@@ -1410,12 +1410,8 @@ class CRM_Financial_BAO_Order {
    *
    * @return float
    */
-  public function getTaxRate(int $financialTypeID) {
-    $taxRates = CRM_Core_PseudoConstant::getTaxRates();
-    if (!isset($taxRates[$financialTypeID])) {
-      return 0;
-    }
-    return $taxRates[$financialTypeID];
+  public function getTaxRate(int $financialTypeID): float {
+    return (float) (CRM_Core_PseudoConstant::getTaxRates()[$financialTypeID] ?? 0);
   }
 
   /**
@@ -1798,7 +1794,7 @@ class CRM_Financial_BAO_Order {
     $htmlType = $this->getPriceFieldSpec($lineItem['price_field_id'])['html_type'] ?? NULL;
     $lineItemTitle = (!$htmlType || $htmlType === 'Text') ? $lineItem['label'] : $this->getPriceFieldSpec($lineItem['price_field_id'])['label'] . ' - ' . $lineItem['label'];
     if (!empty($lineItem['price_field_value_id'])) {
-      $description = $this->priceFieldValueMetadata[$lineItem['price_field_value_id']]['description'] ?? '';
+      $description = $this->getPriceFieldValueSpec($lineItem['price_field_value_id'])['description'] ?? '';
       if ($description) {
         $lineItemTitle .= ' ' . CRM_Utils_String::ellipsify($description, 30);
       }

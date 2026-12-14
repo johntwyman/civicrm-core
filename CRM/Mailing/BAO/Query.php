@@ -13,6 +13,8 @@
  *
  * @package CRM
  * @copyright CiviCRM LLC https://civicrm.org/licensing
+ *
+ * @deprecated will be replaced by SearchKit
  */
 class CRM_Mailing_BAO_Query {
 
@@ -359,7 +361,7 @@ class CRM_Mailing_BAO_Query {
             $query->_tables['civicrm_mailing_event_queue'] = $query->_whereTables['civicrm_mailing_event_queue'] = 1;
           }
           $query->_tables['civicrm_mailing_job'] = $query->_whereTables['civicrm_mailing_job'] = 1;
-          $query->_where[$grouping][] = " civicrm_mailing_job.status = '{$value}' ";
+          $query->_where[$grouping][] = " civicrm_mailing_job.status = '" . CRM_Utils_Type::escape($value, 'String') . "' ";
           $query->_qill[$grouping][] = "Mailing Job Status IS \"$value\"";
         }
         return;

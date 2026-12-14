@@ -10,7 +10,7 @@ return [
   [
     'name' => 'SavedSearch_Administer_Membership_Types',
     'entity' => 'SavedSearch',
-    'cleanup' => 'unused',
+    'cleanup' => 'always',
     'update' => 'unmodified',
     'params' => [
       'version' => 4,
@@ -53,13 +53,13 @@ return [
   [
     'name' => 'SavedSearch_Administer_Membership_Types_SearchDisplay_Membership_Types_Table',
     'entity' => 'SearchDisplay',
-    'cleanup' => 'unused',
+    'cleanup' => 'always',
     'update' => 'unmodified',
     'params' => [
       'version' => 4,
       'values' => [
         'name' => 'Membership_Types_Table',
-        'label' => E::ts('Membership Types Table 1'),
+        'label' => E::ts('Membership Types'),
         'saved_search_id.name' => 'Administer_Membership_Types',
         'type' => 'table',
         'settings' => [
@@ -69,6 +69,8 @@ return [
           ],
           'limit' => 50,
           'pager' => [
+            'show_count' => TRUE,
+            'expose_limit' => TRUE,
             'hide_single' => TRUE,
           ],
           'placeholder' => 5,
@@ -138,12 +140,6 @@ return [
               'sortable' => TRUE,
             ],
             [
-              'type' => 'field',
-              'key' => 'is_active',
-              'label' => 'Enabled',
-              'sortable' => TRUE,
-            ],
-            [
               'text' => '',
               'style' => 'default',
               'size' => 'btn-xs',
@@ -159,7 +155,7 @@ return [
                   'style' => 'default',
                   'path' => '',
                   'task' => '',
-                  'condition' => [],
+                  'conditions' => [],
                 ],
                 [
                   'task' => 'enable',
@@ -171,7 +167,7 @@ return [
                   'style' => 'default',
                   'path' => '',
                   'action' => '',
-                  'condition' => ['is_active', '=', FALSE],
+                  'conditions' => [],
                 ],
                 [
                   'task' => 'disable',
@@ -183,7 +179,7 @@ return [
                   'style' => 'default',
                   'path' => '',
                   'action' => '',
-                  'condition' => ['is_active', '=', TRUE],
+                  'conditions' => [],
                 ],
                 [
                   'entity' => 'MembershipType',
@@ -195,15 +191,19 @@ return [
                   'style' => 'danger',
                   'path' => '',
                   'task' => '',
-                  'condition' => [],
+                  'conditions' => [],
                 ],
               ],
               'type' => 'menu',
               'alignment' => 'text-right',
             ],
           ],
-          'actions' => FALSE,
-          'classes' => ['table', 'table-striped'],
+          'actions' => TRUE,
+          'classes' => [
+            'table',
+            'table-striped',
+            'crm-sticky-header',
+          ],
           'draggable' => 'weight',
           'cssRules' => [
             ['disabled', 'is_active', '=', FALSE],

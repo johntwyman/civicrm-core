@@ -7,6 +7,8 @@ return [
   'icon' => 'fa-id-badge',
   'server_route' => 'civicrm/admin/member/membershipType',
   'permission' => [
-    'administer CiviCRM',
+    'administer CiviCRM system',
+    'administer CiviCRM data',
+    'access CiviMember',
   ],
 ];

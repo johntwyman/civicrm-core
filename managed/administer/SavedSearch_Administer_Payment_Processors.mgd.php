@@ -1,0 +1,206 @@
+<?php
+
+return [
+  [
+    'name' => 'SavedSearch_Administer_Payment_Processors',
+    'entity' => 'SavedSearch',
+    'cleanup' => 'unused',
+    'replaces' => ['module' => 'civicrm_admin_ui'],
+    'update' => 'unmodified',
+    'params' => [
+      'version' => 4,
+      'values' => [
+        'name' => 'Administer_Payment_Processors',
+        'label' => ts('Administer Payment Processors'),
+        'api_entity' => 'PaymentProcessor',
+        'api_params' => [
+          'version' => 4,
+          'select' => [
+            'id',
+            'name',
+            'title',
+            'description',
+            'payment_processor_type_id:label',
+            'is_active',
+            'is_default',
+            'PaymentProcessor_EntityFinancialAccount_FinancialAccount_01.name',
+          ],
+          'orderBy' => [],
+          'where' => [
+            ['is_test', '=', FALSE],
+            ['domain_id:name', '=', 'current_domain'],
+          ],
+          'groupBy' => [],
+          'join' => [
+            [
+              'FinancialAccount AS PaymentProcessor_EntityFinancialAccount_FinancialAccount_01',
+              'LEFT',
+              'EntityFinancialAccount',
+              [
+                'id',
+                '=',
+                'PaymentProcessor_EntityFinancialAccount_FinancialAccount_01.entity_id',
+              ],
+              [
+                'PaymentProcessor_EntityFinancialAccount_FinancialAccount_01.entity_table',
+                '=',
+                '\'civicrm_payment_processor\'',
+              ],
+            ],
+          ],
+          'having' => [],
+        ],
+      ],
+      'match' => ['name'],
+    ],
+  ],
+  [
+    'name' => 'SavedSearch_Administer_Payment_Processors_SearchDisplay_Administer_Payment_Processors_Table',
+    'entity' => 'SearchDisplay',
+    'cleanup' => 'unused',
+    'replaces' => ['module' => 'civicrm_admin_ui'],
+    'update' => 'unmodified',
+    'params' => [
+      'version' => 4,
+      'values' => [
+        'name' => 'Administer_Payment_Processors_Table',
+        'label' => ts('Administer Payment Processors'),
+        'saved_search_id.name' => 'Administer_Payment_Processors',
+        'type' => 'table',
+        'settings' => [
+          'actions' => TRUE,
+          'limit' => 50,
+          'classes' => [
+            'table',
+            'table-striped',
+            'crm-sticky-header',
+          ],
+          'pager' => [
+            'show_count' => TRUE,
+            'expose_limit' => TRUE,
+            'hide_single' => TRUE,
+          ],
+          'placeholder' => 5,
+          'sort' => [],
+          'columns' => [
+            [
+              'type' => 'field',
+              'key' => 'id',
+              'label' => 'ID',
+              'sortable' => TRUE,
+            ],
+            [
+              'type' => 'field',
+              'key' => 'name',
+              'label' => 'Name',
+              'sortable' => TRUE,
+            ],
+            [
+              'type' => 'field',
+              'key' => 'title',
+              'label' => 'Title',
+              'sortable' => TRUE,
+              'editable' => TRUE,
+            ],
+            [
+              'type' => 'field',
+              'key' => 'description',
+              'label' => 'Description',
+              'sortable' => TRUE,
+              'editable' => TRUE,
+            ],
+            [
+              'type' => 'field',
+              'key' => 'payment_processor_type_id:label',
+              'label' => 'Type',
+              'sortable' => TRUE,
+            ],
+            [
+              'type' => 'field',
+              'key' => 'PaymentProcessor_EntityFinancialAccount_FinancialAccount_01.name',
+              'label' => 'Financial Account',
+              'sortable' => TRUE,
+            ],
+            [
+              'type' => 'field',
+              'key' => 'is_default',
+              'label' => 'Default',
+              'sortable' => TRUE,
+              'rewrite' => '[none]',
+              'icons' => [
+                [
+                  'icon' => 'fa-check',
+                  'side' => 'left',
+                  'if' => ['is_default', '=', TRUE],
+                ],
+              ],
+            ],
+            [
+              'size' => 'btn-xs',
+              'links' => [
+                [
+                  'entity' => 'PaymentProcessor',
+                  'action' => 'update',
+                  'join' => '',
+                  'icon' => 'fa-pencil',
+                  'text' => 'Edit',
+                  'style' => 'default',
+                  'path' => '',
+                  'conditions' => [],
+                ],
+                [
+                  'task' => 'enable',
+                  'entity' => 'PaymentProcessor',
+                  'target' => 'crm-popup',
+                  'icon' => 'fa-toggle-on',
+                  'text' => 'Enable',
+                  'style' => 'default',
+                  'conditions' => [],
+                ],
+                [
+                  'task' => 'disable',
+                  'entity' => 'PaymentProcessor',
+                  'target' => 'crm-popup',
+                  'icon' => 'fa-toggle-off',
+                  'text' => 'Disable',
+                  'style' => 'default',
+                  'conditions' => [],
+                ],
+                [
+                  'entity' => 'PaymentProcessor',
+                  'action' => 'delete',
+                  'join' => '',
+                  'target' => 'crm-popup',
+                  'icon' => 'fa-trash',
+                  'text' => 'Delete',
+                  'style' => 'danger',
+                  'path' => '',
+                  'conditions' => [],
+                ],
+              ],
+              'type' => 'menu',
+              'icon' => 'fa-bars',
+              'alignment' => 'text-right',
+            ],
+          ],
+          'toolbar' => [
+            [
+              'entity' => 'PaymentProcessor',
+              'action' => 'add',
+              'style' => 'primary',
+              'text' => 'Add Payment Processor',
+              'icon' => 'fa-plus',
+            ],
+          ],
+          'cssRules' => [
+            ['disabled', 'is_active', '=', FALSE],
+          ],
+        ],
+      ],
+      'match' => [
+        'saved_search_id',
+        'name',
+      ],
+    ],
+  ],
+];

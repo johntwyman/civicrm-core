@@ -5,7 +5,9 @@ use Civi\Api4\Contribution;
 use Civi\Api4\Participant;
 use Civi\Api4\PriceFieldValue;
 use Civi\Api4\UFField;
+use Civi\Api4\UFGroup;
 use Civi\Test\FormTrait;
+use Civi\Test\FormWrapper;
 
 /**
  *  Test CRM_Event_Form_Registration functions.
@@ -24,6 +26,9 @@ class CRM_Event_Form_Registration_ConfirmTest extends CiviUnitTestCase {
     $this->revertTemplateToReservedTemplate();
     $this->quickCleanUpFinancialEntities();
     Civi::settings()->set('event_show_payment_on_confirm', []);
+    Civi::settings()->revert('allow_price_selection_during_approval_registration');
+    CRM_Core_Config::singleton()->userSystem = new CRM_Utils_System_UnitTests();
+    $this->cleanupCustomGroups();
     parent::tearDown();
   }
 
@@ -275,6 +280,90 @@ class CRM_Event_Form_Registration_ConfirmTest extends CiviUnitTestCase {
       'Online Event Registration: ' . $event['title'],
       Contribution::get(FALSE)->addSelect('source')->execute()->single()['source']
     );
+  }
+
+  /**
+   * An additional participant matching an existing contact under the event's
+   * dedupe rule is registered against that contact.
+   *
+   * @see https://lab.civicrm.org/dev/core/-/issues/7005
+   */
+  public function testAdditionalParticipantMatchesExistingContact(): void {
+    $event = $this->eventCreatePaid();
+    $existingContactID = $this->individualCreate([
+      'first_name' => 'Pat',
+      'last_name' => 'Participant',
+      'email' => 'pat@example.com',
+    ], 'existing');
+
+    $this->getTestForm('CRM_Event_Form_Registration_Register', [
+      'first_name' => 'Kim',
+      'last_name' => 'Reality',
+      'email-Primary' => 'demo@example.com',
+      'additional_participants' => 1,
+      'priceSetId' => $this->getPriceSetID('PaidEvent'),
+      'payment_processor_id' => 0,
+      $this->getPriceFieldFormLabel('PaidEvent') => $this->ids['PriceFieldValue']['PaidEvent_free'],
+    ], ['id' => $event['id']])
+      ->addSubsequentForm('CRM_Event_Form_Registration_AdditionalParticipant', [
+        'first_name' => 'Pat',
+        'last_name' => 'Participant',
+        'email-Primary' => 'pat@example.com',
+        'priceSetId' => $this->getPriceSetID('PaidEvent'),
+        $this->getPriceFieldFormLabel('PaidEvent') => $this->ids['PriceFieldValue']['PaidEvent_free'],
+      ])
+      ->addSubsequentForm('CRM_Event_Form_Registration_Confirm')
+      ->processForm();
+
+    $additionalParticipant = Participant::get(FALSE)
+      ->addWhere('event_id', '=', $event['id'])
+      ->addWhere('registered_by_id', 'IS NOT NULL')
+      ->execute()->single();
+    $this->assertSame($existingContactID, $additionalParticipant['contact_id']);
+  }
+
+  /**
+   * Test a CMS account is only created for the participant who requested one.
+   */
+  public function testCreateCMSUserOnlyForRequestingParticipant(): void {
+    $event = $this->eventCreatePaid();
+    UFGroup::update(FALSE)
+      ->addWhere('id', '=', $this->ids['UFGroup']['PaidEvent_pre_PaidEvent'])
+      ->addValue('is_cms_user', 1)
+      ->execute();
+    $userSystem = $this->getMockBuilder(CRM_Utils_System_UnitTests::class)
+      ->onlyMethods(['isUserRegistrationPermitted', 'getLoginURL', 'createUser'])
+      ->getMock();
+    $userSystem->method('isUserRegistrationPermitted')->willReturn(TRUE);
+    $userSystem->method('getLoginURL')->willReturn('');
+    $userSystem->expects($this->once())
+      ->method('createUser')
+      ->with($this->callback(fn(array $params) => $params['cms_name'] === 'kim'))
+      ->willReturn(999);
+    CRM_Core_Config::singleton()->userSystem = $userSystem;
+
+    $this->getTestForm('CRM_Event_Form_Registration_Register', [
+      'first_name' => 'Kim',
+      'last_name' => 'Reality',
+      'email-Primary' => 'demo@example.com',
+      'cms_create_account' => 1,
+      'cms_name' => 'kim',
+      'additional_participants' => 1,
+      'priceSetId' => $this->getPriceSetID('PaidEvent'),
+      'payment_processor_id' => 0,
+      $this->getPriceFieldFormLabel('PaidEvent') => $this->ids['PriceFieldValue']['PaidEvent_free'],
+    ], ['id' => $event['id']])
+      ->addSubsequentForm('CRM_Event_Form_Registration_AdditionalParticipant', [
+        'first_name' => 'Pat',
+        'last_name' => 'Participant',
+        'email-Primary' => 'pat@example.com',
+        'priceSetId' => $this->getPriceSetID('PaidEvent'),
+        $this->getPriceFieldFormLabel('PaidEvent') => $this->ids['PriceFieldValue']['PaidEvent_free'],
+      ])
+      ->addSubsequentForm('CRM_Event_Form_Registration_Confirm')
+      ->processForm();
+
+    $this->assertCount(2, Participant::get(FALSE)->addWhere('event_id', '=', $event['id'])->execute());
   }
 
   /**
@@ -795,6 +884,18 @@ class CRM_Event_Form_Registration_ConfirmTest extends CiviUnitTestCase {
   }
 
   /**
+   * dev/core#6995: only the primary participant's confirmation has the invoice attached.
+   */
+  public function testMailMultipleParticipantInvoiceToPrimaryOnly(): void {
+    $this->enableTaxAndInvoicing();
+    $this->createScenarioMultipleParticipantPendingWithTax();
+    $this->assertCount(3, $this->sentMail);
+    $this->assertStringContainsString('Invoice.pdf', $this->sentMail[0]['body']);
+    $this->assertStringNotContainsString('Invoice.pdf', $this->sentMail[1]['body']);
+    $this->assertStringNotContainsString('Invoice.pdf', $this->sentMail[2]['body']);
+  }
+
+  /**
    * Test online registration for event with no price options selected as per CRM-19964.
    */
   public function testOnlineRegistrationNoPrice(): void {
@@ -865,6 +966,49 @@ class CRM_Event_Form_Registration_ConfirmTest extends CiviUnitTestCase {
       ])->processForm();
 
     $this->assertValidationError(['Confirm' => []]);
+  }
+
+  /**
+   * Test an Int checkbox participant field in the event profile saves its option values.
+   *
+   * With '.' as the thousands separator, un-localizing the checkbox array as a
+   * number used to fatal.
+   *
+   * @see https://lab.civicrm.org/dev/core/-/work_items/7007
+   */
+  public function testSubmitIntCheckboxCustomFieldInProfile(): void {
+    $this->setCurrencySeparators('.');
+    $this->eventCreateUnpaid();
+    $this->createTestEntity('CustomGroup', [
+      'title' => 'Participant extras',
+      'extends' => 'Participant',
+    ]);
+    $customField = $this->createTestEntity('CustomField', [
+      'custom_group_id' => $this->ids['CustomGroup']['default'],
+      'label' => 'Sessions',
+      'data_type' => 'Int',
+      'html_type' => 'CheckBox',
+      'option_values' => [7 => 'Seven', 9 => 'Nine', 13 => 'Thirteen'],
+    ]);
+    $this->createTestEntity('UFField', [
+      'uf_group_id' => $this->ids['UFGroup']['event_post_post_event'],
+      'field_name' => 'custom_' . $customField['id'],
+      'field_type' => 'Participant',
+      'label' => 'Sessions',
+      'visibility' => 'Public Pages and Listings',
+      'is_active' => TRUE,
+    ]);
+
+    $this->getFormWrapper([
+      'email-Primary' => 'demo@example.com',
+      'custom_' . $customField['id'] => [7 => 1, 9 => 1, 13 => 0],
+    ], $this->getEventID())->processForm();
+
+    $participant = Participant::get(FALSE)
+      ->addSelect('Participant_extras.Sessions')
+      ->addWhere('event_id', '=', $this->getEventID())
+      ->execute()->single();
+    $this->assertSame([7, 9], $participant['Participant_extras.Sessions']);
   }
 
   /**
@@ -1104,6 +1248,69 @@ class CRM_Event_Form_Registration_ConfirmTest extends CiviUnitTestCase {
   }
 
   /**
+   * Test a registration awaiting approval gets the approval email, not the waitlist one.
+   */
+  public function testRequiresApprovalConfirmationEmail(): void {
+    CRM_Core_DAO::executeQuery('UPDATE civicrm_participant_status_type SET is_active = 1');
+    $event = $this->eventCreateUnpaid([
+      'requires_approval' => 1,
+      'is_email_confirm' => 1,
+    ]);
+    $this->submitForm($event['id'], [
+      'first_name' => 'Approval',
+      'last_name' => 'Seeker',
+      'email-Primary' => 'approval@example.com',
+    ]);
+
+    $participant = Participant::get(FALSE)
+      ->addWhere('event_id', '=', $event['id'])
+      ->addSelect('status_id:name')
+      ->execute()->single();
+    $this->assertSame('Awaiting approval', $participant['status_id:name']);
+    $this->assertMailSentContainingHeaderString('Registration Request Confirmation');
+    $this->assertMailSentNotContainingString('Wait List Confirmation');
+  }
+
+  /**
+   * Test the price chosen while awaiting approval is kept when the waitlist javascript bypasses payment.
+   *
+   * On an event with a waitlist and spaces left, the Register page javascript
+   * sets bypass_payment for registrations requiring approval.
+   */
+  public function testPriceSelectionDuringApprovalWithBypassPayment(): void {
+    CRM_Core_DAO::executeQuery('UPDATE civicrm_participant_status_type SET is_active = 1');
+    Civi::settings()->set('allow_price_selection_during_approval_registration', TRUE);
+    $event = $this->eventCreatePaid(['requires_approval' => TRUE, 'has_waitlist' => TRUE]);
+    $this->submitForm($event['id'], [
+      'email-Primary' => 'approval@example.com',
+      'priceSetId' => $this->ids['PriceSet']['PaidEvent'],
+      $this->getPriceFieldFormLabel('PaidEvent') => $this->ids['PriceFieldValue']['PaidEvent_student'],
+      'bypass_payment' => 1,
+    ]);
+
+    $participant = Participant::get(FALSE)
+      ->addWhere('event_id', '=', $event['id'])
+      ->addSelect('status_id:name', 'fee_amount')
+      ->execute()->single();
+    $this->assertSame('Awaiting approval', $participant['status_id:name']);
+    $this->assertSame(100.0, $participant['fee_amount']);
+  }
+
+  /**
+   * Test price selection during approval does not show prices on a full event.
+   */
+  public function testPriceSelectionDuringApprovalSuppressedWhenEventFull(): void {
+    CRM_Core_DAO::executeQuery('UPDATE civicrm_participant_status_type SET is_active = 1');
+    Civi::settings()->set('allow_price_selection_during_approval_registration', TRUE);
+    $event = $this->eventCreatePaid(['requires_approval' => TRUE, 'has_waitlist' => TRUE, 'max_participants' => 1]);
+    $this->participantCreate(['event_id' => $event['id'], 'status_id.name' => 'Registered']);
+
+    $form = $this->getTestForm('CRM_Event_Form_Registration_Register', [], ['id' => $event['id']])
+      ->processForm(FormWrapper::BUILT);
+    $form->checkTemplateVariable('suppressPriceSelection', TRUE);
+  }
+
+  /**
    * Test that the ThankYou page does not fatal error for a free event
    * (which has no price set at all) on a site with invoicing enabled.
    *
@@ -1158,6 +1365,31 @@ class CRM_Event_Form_Registration_ConfirmTest extends CiviUnitTestCase {
 
     $lineItem = $this->callAPISuccessGetSingle('LineItem', ['contribution_id' => $contribution['id']]);
     $this->assertSame('300.00', $lineItem['line_total']);
+  }
+
+  /**
+   * Test the tax rate shown on the ThankYou page has no trailing zeros.
+   *
+   * The rate is stored as DECIMAL(10,8) so is read from the database as
+   * '7.00000000'.
+   */
+  public function testThankYouPageTaxRateFormat(): void {
+    $paymentProcessorID = $this->processorCreate();
+    $event = $this->eventCreatePaid(['payment_processor' => [$paymentProcessorID]]);
+    $this->addTaxAccountToFinancialType($this->getFinancialTypeID('Event Fee'), ['tax_rate' => 7]);
+    unset(\Civi::$statics['CRM_Core_PseudoConstant']['taxRates']);
+
+    $form = $this->getFormWrapper([
+      'first_name' => 'k',
+      'last_name' => 'p',
+      'email-Primary' => 'demo@example.com',
+      'price_' . $this->getPriceFieldID('PaidEvent') => $this->ids['PriceFieldValue']['PaidEvent_standard'],
+    ] + $this->getCreditCardParameters($paymentProcessorID), $event['id'])
+      ->addSubsequentForm('CRM_Event_Form_Registration_ThankYou');
+    $form->processForm();
+
+    $lineItems = $form->getTemplateVariable('lineItem')[$this->ids['PriceSet']['PaidEvent']];
+    $this->assertSame(7.0, reset($lineItems)['tax_rate']);
   }
 
   public function testRegistrationWithoutCiviContributeEnabled(): void {

@@ -550,6 +550,31 @@ class CRM_Contribute_Form_Contribution_ConfirmTest extends CiviUnitTestCase {
   }
 
   /**
+   * Test the amount is assigned to the template as a number.
+   *
+   * Confirm.tpl and ThankYou.tpl format it with `|crmMoney`, which cannot
+   * parse an amount that has already been formatted for display.
+   *
+   * @dataProvider getThousandSeparators
+   *
+   * @param string $thousandSeparator
+   *
+   * @throws \CRM_Core_Exception
+   */
+  public function testAmountIsAssignedUnformatted(string $thousandSeparator): void {
+    $this->setCurrencySeparators($thousandSeparator);
+    $this->contributionPageQuickConfigCreate([], [], FALSE, TRUE, TRUE, TRUE);
+    $form = $this->submitOnlineContributionForm([
+      'payment_processor_id' => $this->ids['PaymentProcessor']['dummy'],
+      'price_' . $this->ids['PriceField']['other_amount'] => $this->formatMoneyInput(1234.56),
+      'price_' . $this->ids['PriceField']['membership_amount'] => $this->ids['PriceFieldValue']['membership_general'],
+      'id' => $this->getContributionPageID(),
+    ] + $this->getBillingSubmitValues(), $this->getContributionPageID());
+    // 1234.56 other amount + 100 membership fee.
+    $form->checkTemplateVariable('amount', 1334.56);
+  }
+
+  /**
    * Test the tax calculation when using a quick config price set with a membership selection & a contribution (radio) selection.
    *
    * Expected amount is $100 non-tax deductible + $25 with an additional $2.50 tax.
@@ -2435,6 +2460,37 @@ class CRM_Contribute_Form_Contribution_ConfirmTest extends CiviUnitTestCase {
     $this->assertEquals($membership['end_date'], $renewedMembership['end_date']);
     $recurringContribution = $this->callAPISuccess('contribution_recur', 'getsingle', ['id' => $newContribution['contribution_recur_id']]);
     $this->assertSame(2, $recurringContribution['contribution_status_id']);
+  }
+
+  /**
+   * A delayed recurring payment for a separately paid membership leaves the membership pending.
+   */
+  public function testSubmitMembershipBlockIsSeparatePaymentRecurDelayed(): void {
+    $this->createTestEntity('MembershipType', [
+      'name' => 'General',
+      'duration_unit' => 'year',
+      'duration_interval' => 1,
+      'period_type' => 'rolling',
+      'member_of_contact_id' => \CRM_Core_BAO_Domain::getDomain()->contact_id,
+      'financial_type_id:name' => 'Member Dues',
+      'minimum_fee' => 100,
+      'auto_renew' => 1,
+    ]);
+    $this->contributionPageQuickConfigCreate(['is_recur' => TRUE, 'recur_frequency_unit' => 'year'], [], TRUE);
+    $this->setDummyProcessorResult(['payment_status_id' => 2]);
+
+    $this->submitOnlineContributionForm([
+      'price_' . $this->ids['PriceField']['contribution_amount'] => $this->ids['PriceFieldValue']['contribution_amount_15'],
+      'price_' . $this->ids['PriceField']['membership_amount'] => $this->ids['PriceFieldValue']['membership_general'],
+      'auto_renew' => 1,
+      'is_recur' => 1,
+      'frequency_interval' => 1,
+      'frequency_unit' => 'year',
+    ] + $this->getBillingSubmitValues(), $this->getContributionPageID());
+
+    $membership = Membership::get(FALSE)->addSelect('status_id:name', 'contribution_recur_id')->execute()->single();
+    $this->assertNotNull($membership['contribution_recur_id']);
+    $this->assertSame('Pending', $membership['status_id:name']);
   }
 
   /**

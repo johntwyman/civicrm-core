@@ -196,38 +196,6 @@ class CRM_Contact_Page_AJAX {
   }
 
   /**
-   * Delete custom value.
-   */
-  public static function deleteCustomValue() {
-    CRM_Core_Page_AJAX::validateAjaxRequestMethod();
-    CRM_Utils_System::setHttpHeader('Content-Type', 'text/plain');
-    $customValueID = CRM_Utils_Request::retrieve('valueID', 'Positive', NULL, TRUE);
-    $customGroupID = CRM_Utils_Request::retrieve('groupID', 'Positive', NULL, TRUE);
-    $contactId = CRM_Utils_Request::retrieve('contactId', 'Positive', NULL, TRUE);
-
-    $customGroup = CRM_Core_BAO_CustomGroup::getGroup(['id' => $customGroupID]);
-    if (empty($customGroup['table_name']) || CRM_Core_BAO_CustomGroup::getEntityFromExtends($customGroup['extends']) !== 'Contact') {
-      CRM_Utils_System::permissionDenied();
-    }
-    if (!CRM_Core_BAO_CustomGroup::checkGroupAccess($customGroupID, CRM_Core_Permission::EDIT) ||
-      !CRM_Contact_BAO_Contact_Permission::allow($contactId, CRM_Core_Permission::EDIT)
-    ) {
-      CRM_Utils_System::permissionDenied();
-    }
-    $storedEntityId = (int) CRM_Core_DAO::singleValueQuery("SELECT entity_id FROM `{$customGroup['table_name']}` WHERE id = %1", [
-      1 => [$customValueID, 'Positive'],
-    ]);
-    if ($storedEntityId !== (int) $contactId) {
-      CRM_Utils_System::permissionDenied();
-    }
-    CRM_Core_BAO_CustomValue::deleteCustomValue($customValueID, $customGroupID, $contactId);
-    echo CRM_Contact_BAO_Contact::getCountComponent('custom_' . $customGroupID, $contactId);
-
-    CRM_Contact_BAO_GroupContactCache::opportunisticCacheFlush();
-    CRM_Utils_System::civiExit();
-  }
-
-  /**
    *  check the CMS username.
    */
   public static function checkUserName() {
@@ -631,7 +599,7 @@ class CRM_Contact_Page_AJAX {
         foreach ($elements as $key => $element) {
           $elements[$key] = self::_convertToId($element);
         }
-        CRM_Utils_Type::escapeAll($elements, 'Integer');
+        $elements = CRM_Utils_Type::escapeAll($elements, 'Integer');
         Civi::service('prevnext')->markSelection($cacheKey, $actionToPerform, $elements);
       }
       else {
@@ -640,7 +608,7 @@ class CRM_Contact_Page_AJAX {
     }
     elseif ($variableType == 'single') {
       $cId = self::_convertToId($name);
-      CRM_Utils_Type::escape($cId, 'Integer');
+      $cId = CRM_Utils_Type::escape($cId, 'Integer');
       $action = ($state == 'checked') ? 'select' : 'unselect';
       Civi::service('prevnext')->markSelection($cacheKey, $action, $cId);
     }
@@ -680,7 +648,7 @@ class CRM_Contact_Page_AJAX {
     //check pnid is_array or integer
     $whereClause = NULL;
     if (is_array($pnid) && !CRM_Utils_Array::crmIsEmptyArray($pnid)) {
-      CRM_Utils_Type::escapeAll($pnid, 'Positive');
+      $pnid = CRM_Utils_Type::escapeAll($pnid, 'Positive');
       $pnid = implode(', ', $pnid);
       $whereClause = " id IN ( {$pnid} ) ";
     }

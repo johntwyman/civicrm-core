@@ -279,8 +279,12 @@ abstract class AbstractProcessor extends \Civi\Api4\Generic\AbstractAction {
           $autofillMode = $matchFieldDefn['input_attrs']['autofill'] ?? NULL;
           // If 'update' (or 'create' in special cases like 'template_id') is allowed, load entity.
           if (!empty($entity['actions'][$autofillMode])) {
-            if (!empty($entity['url-autofill']) || isset($entity['fields'][$matchField])) {
+            if (!empty($entity['url-autofill'])) {
               $this->loadEntity($entity, $ids, $autofillMode);
+            }
+            elseif (isset($entity['fields'][$matchField])) {
+              // Without url-autofill, an id may only come from the field, so it must be one the field offers
+              $this->loadEntity($entity, $this->filterByAutocomplete($entity['type'], $entity['name'], $ids, $matchField), $autofillMode);
             }
           }
         }
@@ -394,11 +398,8 @@ abstract class AbstractProcessor extends \Civi\Api4\Generic\AbstractAction {
     $joinIdField = CoreUtil::getIdFieldName($joinEntity);
     $join = $afEntity['joins'][$joinEntity];
     $multipleLocationBlocks = is_array($join['data']['location_type_id'] ?? NULL);
-    $limit = 1;
-    // Repeating blocks - set limit according to `max`, if set, otherwise 0 for unlimited
-    if (!empty($join['af-repeat'])) {
-      $limit = $join['max'] ?? 0;
-    }
+    // As many records as a submission saves: `max` (0 for unlimited) when repeating, else one per af-join element
+    $limit = isset($join['af-repeat']) ? ($join['max'] ?? 0) : $join['#count'];
     // Remove limit when handling multiple location blocks
     if ($multipleLocationBlocks) {
       $limit = 0;
@@ -434,7 +435,9 @@ abstract class AbstractProcessor extends \Civi\Api4\Generic\AbstractAction {
           foreach ($join as $fieldName => $fieldValue) {
             // Only "existing entity" fields may be used to look up a record
             $fieldDefn = $this->_formDataModel->getField($joinEntity, $fieldName, 'create');
-            if (!empty($joinInfo['fields'][$fieldName]) && !empty($fieldDefn['input_attrs']['autofill'])) {
+            if (!empty($joinInfo['fields'][$fieldName]) && !empty($fieldDefn['input_attrs']['autofill']) &&
+              $this->filterByAutocomplete($joinEntity, $afEntity['name'] . '+' . $joinEntity, [[$fieldName => $fieldValue]], $fieldName)
+            ) {
               $where = [[$fieldName, '=', $fieldValue]];
               $joinResult = \CRM_Utils_Array::first($this->getJoinResult($afEntity, $joinEntity, $joinInfo, $where, 1));
               if ($joinResult) {
@@ -521,6 +524,22 @@ abstract class AbstractProcessor extends \Civi\Api4\Generic\AbstractAction {
       'select' => ['name'],
       'where' => [['name', 'IN', array_keys($entityFields)], ['fk_entity', '=', 'File']],
     ])->column('name', 'name');
+  }
+
+  /**
+   * Keep only the values whose $matchField the form field's autocomplete offers to the current user.
+   */
+  private function filterByAutocomplete(string $apiEntity, string $afEntityName, array $values, string $matchField): array {
+    $ids = array_filter(array_column($values, $matchField), 'is_scalar');
+    if (!$ids) {
+      return [];
+    }
+    $offered = (array) civicrm_api4($apiEntity, 'autocomplete', [
+      'ids' => array_values($ids),
+      'formName' => 'afform:' . $this->name,
+      'fieldName' => $afEntityName . ':' . $matchField,
+    ])->column('id');
+    return array_filter($values, fn($value) => in_array($value[$matchField] ?? NULL, $offered));
   }
 
   /**
@@ -841,15 +860,14 @@ abstract class AbstractProcessor extends \Civi\Api4\Generic\AbstractAction {
           // Only accept values from join fields on the form
           $allowedFields = $this->getAllowedJoinFields($entity['joins'][$joinEntity]);
           $fileFields = $this->getFileFields($joinEntity, $allowedFields);
-          // Enforce the limit set by join[max]
-          $joinValues = array_slice($joinValues, 0, $entity['joins'][$joinEntity]['max'] ?? NULL);
+          // $vals could be NULL when a join is in a repeating group.
+          // Then $joinValues[0] = null and $joinValues[1] = array
+          $joinValues = array_filter($joinValues, fn($vals) => $vals !== NULL);
+          // Enforce the limit set by join[max], or one record per af-join element without af-repeat
+          $join = $entity['joins'][$joinEntity];
+          $maxRecords = isset($join['af-repeat']) ? ($join['max'] ?? NULL) : $join['#count'];
+          $joinValues = array_slice($joinValues, 0, $maxRecords, TRUE);
           foreach ($joinValues as $index => $vals) {
-            // $vals could be NULL when a join is in a repeating group.
-            // Then $joinValues[0] = null and $joinValues[1] = array
-            if ($vals === NULL) {
-              unset($joinValues[$index]);
-              continue;
-            }
             // As with the main entity, use default values from DisplayOnly fields + values from submittable fields
             $joinValues[$index] = $this->getForcedDefaultValues($entity['joins'][$joinEntity]['fields'] ?? []);
             $joinValues[$index] += array_intersect_key($vals, $allowedFields);
@@ -939,6 +957,18 @@ abstract class AbstractProcessor extends \Civi\Api4\Generic\AbstractAction {
     $isKnown = function () use (&$knownIds, $fileId) {
       return in_array((string) $fileId, array_map('strval', array_filter($knownIds)), TRUE);
     };
+    // A join record vouches for a file only if it was loaded for this form entity:
+    // saveJoins() drops the id of any other record and saves a new one instead.
+    if ($joinEntity && $recordId) {
+      $joinIdField = CoreUtil::getIdFieldName($joinEntity);
+      $loadedJoinIds = [];
+      foreach ($this->_entityIds[$entityName] ?? [] as $loadedIds) {
+        $loadedJoinIds = array_merge($loadedJoinIds, array_column($loadedIds['joins'][$joinEntity] ?? [], $joinIdField));
+      }
+      if (!in_array((string) $recordId, array_map('strval', $loadedJoinIds), TRUE)) {
+        $recordId = NULL;
+      }
+    }
     if (!$isKnown() && $recordId) {
       $stored = civicrm_api4($apiEntity, 'get', [
         'checkPermissions' => FALSE,

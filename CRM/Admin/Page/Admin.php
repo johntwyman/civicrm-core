@@ -21,6 +21,66 @@
 class CRM_Admin_Page_Admin extends CRM_Core_Page {
 
   /**
+   * Extra admin panel items not defined via menu XML.
+   */
+  private static function getExtraItems(): array {
+    $items = [
+      'Customize Data and Screens' => [
+        'CustomData' => [
+          'title' => ts('Custom Fields'),
+          'desc' => ts('Configure custom fields to collect and store custom data which is not included in the standard CiviCRM forms.'),
+          'url' => 'civicrm/admin/custom/group',
+        ],
+        'Profiles' => [
+          'title' => ts('Profiles'),
+          'desc' => ts('Profiles allow you to aggregate groups of fields and include them in your site as input forms, contact display pages, and search and listings features.'),
+          'url' => 'civicrm/admin/uf/group',
+        ],
+        'ContactTypes' => [
+          'title' => ts('Contact Types'),
+          'desc' => ts('Administer contact types and sub-types'),
+          'url' => 'civicrm/admin/options/subtype',
+        ],
+        'DatePreferences' => [
+          'title' => ts('Date Preferences'),
+          'desc' => NULL,
+          'url' => 'civicrm/admin/setting/preferences/date',
+        ],
+      ],
+      'System Settings' => [
+        'Mappings' => [
+          'title' => ts('Import/Export Mappings'),
+          'desc' => ts('Import and Export mappings allow you to easily run the same job multiple times. This option allows you to rename or delete existing mappings.'),
+          'url' => 'civicrm/admin/mapping',
+        ],
+        'PaymentProcessors' => [
+          'title' => ts('Payment Processors'),
+          'desc' => ts('Payment Processor setup for CiviCRM transactions'),
+          'url' => 'civicrm/admin/paymentProcessor',
+        ],
+      ],
+      'CiviMail' => [
+        'MailingComponents' => [
+          'title' => ts('Headers, Footers, and Automated Messages'),
+          'desc' => ts('Configure the header and footer used for mailings. Customize the content of automated Subscribe, Unsubscribe, Resubscribe and Opt-out messages.'),
+          'url' => 'civicrm/admin/component',
+        ],
+      ],
+    ];
+    foreach ($items as &$groupItems) {
+      foreach ($groupItems as $id => &$item) {
+        $item['url'] = CRM_Utils_System::url($item['url'], NULL, FALSE, NULL, TRUE, FALSE, TRUE);
+        $item += [
+          'id' => $id,
+          'icon' => NULL,
+          'extra' => NULL,
+        ];
+      }
+    }
+    return $items;
+  }
+
+  /**
    * Run page.
    *
    * @return string
@@ -41,16 +101,17 @@ class CRM_Admin_Page_Admin extends CRM_Core_Page {
     }
 
     $values = CRM_Core_Menu::getAdminLinks();
+    $extraItems = self::getExtraItems();
 
     foreach ($groups as $group => $title) {
       $groupId = str_replace(' ', '_', $group);
-      $adminPanel[$groupId] = array_merge($values[$group] ?? [], ['title' => $title]);
+      $fields = array_merge($values[$group]['fields'] ?? [], $extraItems[$group] ?? []);
+      $adminPanel[$groupId] = array_merge($values[$group] ?? [], ['title' => $title, 'fields' => $fields]);
     }
 
     CRM_Utils_Hook::alterAdminPanel($adminPanel);
     foreach ($adminPanel as $groupId => $group) {
-      if (count($group) == 1) {
-        // Presumably the only thing is the title; remove the section.
+      if (empty($group['fields'])) {
         // This is done here to give the hook a chance to edit the section.
         unset($adminPanel[$groupId]);
       }

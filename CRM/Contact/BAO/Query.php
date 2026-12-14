@@ -17,6 +17,8 @@
 
 /**
  * This is the heart of the search query building mechanism.
+ *
+ * @deprecated will be replaced by SearchKit
  */
 class CRM_Contact_BAO_Query {
 
@@ -1003,6 +1005,9 @@ class CRM_Contact_BAO_Query {
             $fnd = FALSE;
             foreach ($this->_cfIDs[$cfID] as $cID => $c) {
               if ($c[3] == $p[3]) {
+                if (!is_array($this->_cfIDs[$cfID][$cID][2])) {
+                  $this->_cfIDs[$cfID][$cID][2] = [];
+                }
                 $this->_cfIDs[$cfID][$cID][2]['from'] = $p[2];
                 $fnd = TRUE;
               }
@@ -1021,7 +1026,10 @@ class CRM_Contact_BAO_Query {
             // search in the cdID array for the same grouping
             $fnd = FALSE;
             foreach ($this->_cfIDs[$cfID] as $cID => $c) {
-              if ($c[4] == $p[4]) {
+              if ($c[3] == $p[3]) {
+                if (!is_array($this->_cfIDs[$cfID][$cID][2])) {
+                  $this->_cfIDs[$cfID][$cID][2] = [];
+                }
                 $this->_cfIDs[$cfID][$cID][2]['to'] = $p[2];
                 $fnd = TRUE;
               }
@@ -1420,7 +1428,7 @@ class CRM_Contact_BAO_Query {
    */
   public function query($count = FALSE, $sortByChar = FALSE, $groupContacts = FALSE, $onlyDeleted = 0) {
     // build permission clause
-    $this->generatePermissionClause($onlyDeleted, $count);
+    $this->generatePermissionClause($onlyDeleted);
 
     if ($count) {
       if (isset($this->_rowCountClause)) {
@@ -2653,7 +2661,7 @@ class CRM_Contact_BAO_Query {
 
       if ($value != 1) {
         // if there is already a join statement in value, use value itself
-        if (strpos($value, 'JOIN')) {
+        if (str_contains($value, 'JOIN')) {
           $from .= " $value ";
         }
         else {
@@ -4115,9 +4123,9 @@ WHERE  $smartGroupClause
     $opValues = $this->getWhereValues('privacy_operator', $grouping);
     $operator = 'OR';
     if ($opValues &&
-      strtolower($opValues[2] == 'AND')
+      is_string($opValues[2]) &&
+      strtoupper($opValues[2]) === self::SEARCH_OPERATOR_AND
     ) {
-      // @todo this line is logially unreachable
       $operator = 'AND';
     }
 
@@ -4588,12 +4596,11 @@ civicrm_relationship.start_date > {$today}
    *
    * @param array $params
    * @param array $returnProperties
-   * @param bool $count
    *
    * @return string
    * @throws \CRM_Core_Exception
    */
-  public static function getQuery($params = NULL, $returnProperties = NULL, $count = FALSE) {
+  public static function getQuery($params = NULL, $returnProperties = NULL) {
     $query = new CRM_Contact_BAO_Query($params, $returnProperties);
     [$select, $from, $where, $having] = $query->query();
     $groupBy = ($query->_useGroupBy) ? 'GROUP BY contact_a.id' : '';
@@ -4664,7 +4671,7 @@ civicrm_relationship.start_date > {$today}
     if ($skipPermissions) {
       $query->_skipDeleteClause = TRUE;
     }
-    $query->generatePermissionClause(FALSE, $count);
+    $query->generatePermissionClause(FALSE);
 
     // note : this modifies _fromClause and _simpleFromClause
     $query->includePseudoFieldsJoin($sort);
@@ -5107,15 +5114,13 @@ civicrm_relationship.start_date > {$today}
    *
    * Function calls ACL permission class and hooks to filter the query appropriately
    *
-   * Note that these 2 params were in the code when extracted from another function
-   * and a second round extraction would be to make them properties of the class
+   * Note that this param was in the code when extracted from another function
+   * and a second round extraction would be to make it a property of the class
    *
    * @param bool $onlyDeleted
    *   Only get deleted contacts.
-   * @param bool $count
-   *   Return Count only.
    */
-  public function generatePermissionClause($onlyDeleted = FALSE, $count = FALSE) {
+  public function generatePermissionClause($onlyDeleted = FALSE) {
     if (!$this->_skipPermission) {
       $permissionClauses = CRM_Contact_BAO_Contact_Permission::cacheClause();
       $this->_permissionWhereClause = $permissionClauses[1];
@@ -5431,6 +5436,24 @@ civicrm_relationship.start_date > {$today}
   }
 
   /**
+   * Get a number range value for use in SQL.
+   *
+   * Number ranges are monetary amounts, which may be entered in the
+   * site's money format (e.g. '50,5' with a decimal comma).
+   *
+   * @param string|int|float $value
+   *
+   * @return float
+   * @throws \CRM_Core_Exception
+   */
+  private function getNumberRangeSqlValue($value): float {
+    if (!CRM_Utils_Rule::numeric($value)) {
+      $value = CRM_Utils_Rule::cleanMoney($value);
+    }
+    return CRM_Utils_Type::escape($value, 'Float');
+  }
+
+  /**
    * @param $values
    * @param string $tableName
    * @param string $fieldName
@@ -5479,10 +5502,12 @@ civicrm_relationship.start_date > {$today}
         }
       }
 
+      $sqlValue = $this->getNumberRangeSqlValue($value);
       if ($secondOP) {
+        $sqlSecondValue = $this->getNumberRangeSqlValue($secondValue);
         $this->_where[$grouping][] = "
-( {$tableName}.{$dbFieldName} $firstOP {$value} ) AND
-( {$tableName}.{$dbFieldName} $secondOP {$secondValue} )
+( {$tableName}.{$dbFieldName} $firstOP {$sqlValue} ) AND
+( {$tableName}.{$dbFieldName} $secondOP {$sqlSecondValue} )
 ";
         $displayValue = $options ? $options[$value] : $value;
         $secondDisplayValue = $options ? $options[$secondValue] : $secondValue;
@@ -5491,7 +5516,7 @@ civicrm_relationship.start_date > {$today}
           = "$fieldTitle - $firstPhrase \"$displayValue\" " . ts('AND') . " $secondPhrase \"$secondDisplayValue\"";
       }
       else {
-        $this->_where[$grouping][] = "{$tableName}.{$dbFieldName} $firstOP {$value}";
+        $this->_where[$grouping][] = "{$tableName}.{$dbFieldName} $firstOP {$sqlValue}";
         $displayValue = $options ? $options[$value] : $value;
         $this->_qill[$grouping][] = "$fieldTitle - $firstPhrase \"$displayValue\"";
       }
@@ -5504,7 +5529,7 @@ civicrm_relationship.start_date > {$today}
       $op = '=';
       $phrase = '=';
 
-      $this->_where[$grouping][] = "{$tableName}.{$dbFieldName} $op {$value}";
+      $this->_where[$grouping][] = "{$tableName}.{$dbFieldName} $op " . $this->getNumberRangeSqlValue($value);
 
       $this->_tables[$tableName] = $this->_whereTables[$tableName] = 1;
       $displayValue = $options ? $options[$value] : $value;

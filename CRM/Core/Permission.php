@@ -757,7 +757,6 @@ class CRM_Core_Permission {
         'implies' => [
           'administer CiviCRM system',
           'administer CiviCRM data',
-          'access CiviCRM',
         ],
       ],
       'skip IDS check' => [
@@ -951,6 +950,9 @@ class CRM_Core_Permission {
       'administer payment processors' => [
         'label' => $prefix . ts('administer payment processors'),
         'description' => ts('Add, Update, or Disable Payment Processors'),
+        'implies' => [
+          'access CiviCRM',
+        ],
       ],
       'render templates' => [
         'label' => $prefix . ts('render templates'),
@@ -988,6 +990,7 @@ class CRM_Core_Permission {
         'label' => $prefix . ts('administer CiviCRM System'),
         'description' => ts('Perform all system administration tasks in CiviCRM'),
         'implies' => [
+          'access CiviCRM',
           'edit system workflow message templates',
         ],
       ],
@@ -995,6 +998,7 @@ class CRM_Core_Permission {
         'label' => $prefix . ts('administer CiviCRM Data'),
         'description' => ts('Permit altering all restricted data options'),
         'implies' => [
+          'access CiviCRM',
           'edit message templates',
           'administer dedupe rules',
         ],
@@ -1307,6 +1311,15 @@ class CRM_Core_Permission {
     $permissions['contribution_recur'] = $permissions['payment'];
     $permissions['order'] = $permissions['payment'];
 
+    $permissions['payment_processor'] = [
+      'get' => [
+        ['administer payment processors', 'administer CiviCRM'],
+      ],
+      'default' => [
+        'administer payment processors',
+      ],
+    ];
+
     // Custom field permissions
     $permissions['custom_field'] = [
       'default' => [
@@ -1441,6 +1454,13 @@ class CRM_Core_Permission {
     $permissions['mailing_group'] = $permissions['mailing'];
     $permissions['mailing_job'] = $permissions['mailing'];
     $permissions['mailing_recipients'] = $permissions['mailing'];
+
+    $permissions['mailing_component'] = [
+      'default' => [
+        'access CiviMail',
+        'administer CiviCRM data',
+      ],
+    ];
 
     $permissions['mailing_a_b'] = [
       'get' => [
@@ -1678,8 +1698,23 @@ class CRM_Core_Permission {
         'manage event profiles',
       ],
     ];
-    $permissions['option_value'] = $permissions['uf_group'];
-    $permissions['option_group'] = $permissions['option_value'];
+    $permissions['option_group'] = $permissions['uf_group'];
+    // Option values are data configuration. Some option groups need more:
+    // @see CRM_Core_BAO_OptionValue::getWritePermissions()
+    $permissions['option_value'] = [
+      'get' => [
+        'access CiviCRM',
+      ],
+      'create' => [
+        ['administer CiviCRM data', 'manage event profiles'],
+      ],
+      'update' => [
+        ['administer CiviCRM data', 'manage event profiles'],
+      ],
+      'delete' => [
+        'administer CiviCRM data',
+      ],
+    ];
 
     // User Job permissions - we access these using acls on the get action.
     // For create it probably makes sense (at least initially) to be stricter

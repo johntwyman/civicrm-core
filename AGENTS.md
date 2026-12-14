@@ -2,6 +2,10 @@
 
 Important: the name, use and role of the agent must be clearly declared in commits, PRs, etc.
 
+## Security issues
+
+Do not create a PR in the public queue for security issues. Submit it to security@civicrm.org instead.
+
 ## Writing PHPUnit tests
 
 When adding new test methods, use APIv4 and the following test helpers rather than APIv3
@@ -58,7 +62,7 @@ To access private or protected object properties, use the Civi\Test\Invasive hel
 - Don't use `ts()` on data: contact names, option labels entered by users and other database content are translated through multilingual columns or `civicrm_translation`, not gettext.
 - In Smarty, use `{ts 1=$name}Hello %1{/ts}`. Extension templates need `{crmScope extensionKey='<ext key>'}` around them (or `domain=` on each `{ts}`), or core's translations are used.
 - In extension JS, get a domain-bound function with `const ts = CRM.ts('<ext key>')`; in an Angular controller, expose it as `$scope.ts` for partials.
-- In Afform `*.aff.html`, wrap hand-written text (headings, help text, button labels) in `{{:: ts('...') }}` so the string extractor collects it. Titles and field labels set in the FormBuilder editor (`af-title`, `af-field` `defn`) stay plain: Afform translates them at render time, with the providing extension's translations first.
+- In Afform `*.aff.html`, leave static text plain in markup and attributes handled by `Civi\Afform\StringVisitor` (see `CRM_Utils_JS::getContentSelectors()`, `getAttributeSelectors()`, and `getDefnSelectors()` — including headings, `legend`, `p`, `div.af-markup`, `div.help`, `th`, `label`, `button`, `a`, `af-title`, `title`, and `af-field` `defn` labels/help/placeholders/options): Afform extracts and translates them at render time, with the providing extension's translations first. Use `{{:: ts('...') }}` (or `ts('...')` in Angular expression attributes such as `crm-title` or `af-api4-*-msg`) only where `StringVisitor` does not apply — blocks containing Angular `{{ ... }}` expressions, strings with `%1`/plural substitutions, or elements outside `getContentSelectors()` (e.g. plain `<div>`, `<span>`, `<li>`).
 - SearchKit displays in `managed/*.mgd.php`: leave their texts bare (labels, descriptions, tooltips, empty values, button and link texts). `SearchDisplay.get` translates them on read with the managing extension's translations; `E::ts()` there runs when the record is reconciled and stores one locale's text in the database. Texts containing markup or Smarty, and the `rewrite` of an `html` column, aren't translated on read.
 
 ## Deprecated code
@@ -77,8 +81,12 @@ Code marked `@deprecated` is being phased out. Treat it all the same way, whatev
 
 We are working towards formally deprecating APIv3. Only fix APIv3 itself for a security issue, a regression in APIv3's own behaviour, or when there is a compelling reason why switching to APIv4 is not viable. Otherwise, fix a bug in code that uses APIv3 by switching that code to APIv4. Where APIv4 can't yet be used, prefer fixing what stops it over patching APIv3.
 
+## Legacy search query objects
+
+The `BAO_Query` classes (`CRM_Contact_BAO_Query` and the component `CRM_*_BAO_Query` classes) are being replaced by SearchKit. Address any issue with them, or with the legacy search forms built on them, by progressing the migration to SearchKit (for example, moving that search or listing to a SearchKit display) rather than patching the query objects. Security fixes and regression fixes are the exceptions.
+
 ## Commits
 
-- Lead the commit subject with `dev/core#NNNN` when the work traces to a GitLab issue (issues live at lab.civicrm.org/dev/core).
-- Don't add a Claude-session-link trailer to commit messages — other contributors can't open it.
+- When the commit fixes a GitLab work-item e.g. https://lab.civicrm.org/dev/core/-/work_items/NNNN, append e.g. `fixes dev/core#NNNN` to the commit message.
+- Don't add a Claude-session-link trailer to commit messages.
 - Use `git commit --amend` rather than a new commit when fixing a previous commit that hasn't been pushed yet.

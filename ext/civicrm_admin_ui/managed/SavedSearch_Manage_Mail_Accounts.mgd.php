@@ -13,13 +13,12 @@ $oauthColumns = $hasOAuth ? [
   [
     'type' => 'field',
     'key' => 'oauth_client_id:label',
-    'label' => E::ts('Connection'),
+    'label' => 'Connection',
     'sortable' => TRUE,
-    'empty_value' => E::ts('Password'),
+    'empty_value' => 'Password',
   ],
 ] : [];
 
-// This SearchDisplay shows an editable-in-place field for Enabled? for all rows, including the bounce processing mail account, which cannot actually be disabled (you can change it to No, but it won't actually be disabled). So this is FIXME for when we can set rows to edit-in-place conditionally.
 return [
   [
     'name' => 'SavedSearch_Mail_Accounts',
@@ -48,6 +47,7 @@ return [
             'source',
             'is_ssl',
             'is_default',
+            'is_active',
           ], $oauthSelect),
           'orderBy' => [],
           'where' => [
@@ -74,7 +74,7 @@ return [
       'version' => 4,
       'values' => [
         'name' => 'Mail_Accounts_Table_1',
-        'label' => E::ts('Mail Accounts Table 1'),
+        'label' => E::ts('Mail Accounts Table'),
         'saved_search_id.name' => 'Mail_Accounts',
         'type' => 'table',
         'settings' => [
@@ -82,7 +82,11 @@ return [
           'description' => NULL,
           'sort' => [],
           'limit' => 50,
-          'pager' => [],
+          'pager' => [
+            'show_count' => TRUE,
+            'expose_limit' => TRUE,
+            'hide_single' => TRUE,
+          ],
           'placeholder' => 5,
           'columns' => [
             [
@@ -172,7 +176,28 @@ return [
                   'text' => 'Edit',
                   'style' => 'default',
                   'path' => '',
-                  'condition' => [],
+                  'conditions' => [],
+                ],
+                [
+                  'task' => 'enable',
+                  'entity' => 'MailSettings',
+                  'target' => 'crm-popup',
+                  'icon' => 'fa-toggle-on',
+                  'text' => 'Enable',
+                  'style' => 'default',
+                  'conditions' => [],
+                ],
+                [
+                  // is_active is ignored for the default (bounce processing) account.
+                  'task' => 'disable',
+                  'entity' => 'MailSettings',
+                  'target' => 'crm-popup',
+                  'icon' => 'fa-toggle-off',
+                  'text' => 'Disable',
+                  'style' => 'default',
+                  'conditions' => [
+                    ['is_default', '=', FALSE],
+                  ],
                 ],
                 [
                   'entity' => 'MailSettings',
@@ -183,10 +208,8 @@ return [
                   'text' => 'Delete',
                   'style' => 'danger',
                   'path' => '',
-                  'condition' => [
-                    'is_default',
-                    '=',
-                    FALSE,
+                  'conditions' => [
+                    ['is_default', '=', FALSE],
                   ],
                 ],
               ],
@@ -208,6 +231,9 @@ return [
               'text' => 'Add Mail Account',
               'icon' => 'fa-plus',
             ],
+          ],
+          'cssRules' => [
+            ['disabled', 'is_active', '=', FALSE],
           ],
         ],
         'acl_bypass' => FALSE,

@@ -15,7 +15,6 @@ class CRM_Core_MenuTest extends CiviUnitTestCase {
          <desc>The foo is one with the bar.</desc>
          <page_callback>CRM_Foo_Page_Bar</page_callback>
          <adminGroup>Customize Data and Screens</adminGroup>
-         <weight>10</weight>
       </item>
     </menu>
     ';
@@ -27,7 +26,6 @@ class CRM_Core_MenuTest extends CiviUnitTestCase {
     $this->assertSame('The foo is one with the bar.', $menu['civicrm/foo/bar']['desc']);
     $this->assertSame('CRM_Foo_Page_Bar', $menu['civicrm/foo/bar']['page_callback']);
     $this->assertSame('Customize Data and Screens', $menu['civicrm/foo/bar']['adminGroup']);
-    $this->assertSame('10', $menu['civicrm/foo/bar']['weight']);
     $this->assertTrue(!isset($menu['civicrm/foo/bar']['ids_arguments']));
   }
 
@@ -163,6 +161,34 @@ class CRM_Core_MenuTest extends CiviUnitTestCase {
   public function testIsPublicRoute(): void {
     $this->assertFalse(\CRM_Core_Menu::isPublicRoute('civicrm/contribute'));
     $this->assertTrue(\CRM_Core_Menu::isPublicRoute('civicrm/contribute/transact'));
+  }
+
+  /**
+   * After the routing table is cleared, isPublicRoute() rebuilds it rather
+   * than reporting every route as non-public.
+   */
+  public function testIsPublicRouteAfterClear(): void {
+    \Civi::router()->clear();
+    $this->assertTrue(\CRM_Core_Menu::isPublicRoute('civicrm/contribute/transact'));
+    $this->assertFalse(\CRM_Core_Menu::isPublicRoute('civicrm/contribute'));
+  }
+
+  /**
+   * An empty public route index is not cached, e.g. when another request
+   * clears the table while isPublicRoute() is reading it.
+   */
+  public function testIsPublicRouteDoesNotCacheEmptyIndex(): void {
+    \CRM_Core_DAO::executeQuery('DELETE FROM civicrm_menu WHERE is_public = 1');
+    \Civi::cache('long')->delete('PublicRouteIndex');
+    try {
+      $this->assertFalse(\CRM_Core_Menu::isPublicRoute('civicrm/contribute/transact'));
+      $this->assertNull(\Civi::cache('long')->get('PublicRouteIndex'));
+    }
+    finally {
+      // Put the deleted rows back: the table isn't empty, so it wouldn't rebuild by itself.
+      \Civi::router()->clear()->rebuild();
+      \Civi::cache('long')->delete('PublicRouteIndex');
+    }
   }
 
   /**

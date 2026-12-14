@@ -456,17 +456,6 @@ class CRM_Case_Form_Activity extends CRM_Activity_Form_Activity {
       }
     }
     else {
-      // @todo This can go eventually. Just focusing on not creating new
-      // revisions for now. This is still needed to keep it matched up to any
-      // existing older revisions while they are still in the db.
-      // set proper original_id
-      if (!empty($this->_defaults['original_id'])) {
-        $newActParams['original_id'] = $this->_defaults['original_id'];
-      }
-      else {
-        $newActParams['original_id'] = NULL;
-      }
-
       // add attachments if any
       CRM_Core_BAO_File::formatAttachment($newActParams,
         $newActParams,
@@ -603,11 +592,6 @@ class CRM_Case_Form_Activity extends CRM_Activity_Form_Activity {
         $followupActivity = CRM_Activity_BAO_Activity::createFollowupActivity($vval['actId'], $params);
 
         if ($followupActivity) {
-          $caseParams = [
-            'activity_id' => $followupActivity->id,
-            'case_id' => $vval['case_id'],
-          ];
-          CRM_Case_BAO_Case::processCaseActivity($caseParams);
           $followupStatus = ts("A followup activity has been scheduled.") . '<br /><br />';
 
           //dev/core#1721

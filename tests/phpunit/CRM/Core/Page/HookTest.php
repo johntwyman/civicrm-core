@@ -35,9 +35,7 @@ class CRM_Core_Page_HookTest extends CiviUnitTestCase {
     'CRM_Contact_Page_DedupeFind',
     'CRM_Mailing_Page_Report',
     'CRM_Financial_Page_BatchTransaction',
-    'CRM_Admin_Page_PreferencesDate',
     'CRM_Admin_Page_Extensions',
-    'CRM_Admin_Page_PaymentProcessor',
     'CRM_Admin_Page_LabelFormats',
     // This is a page with no corresponding form:
     'CRM_Admin_Page_EventTemplate',

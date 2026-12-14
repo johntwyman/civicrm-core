@@ -1369,6 +1369,14 @@ WHERE entity_id =%1 AND entity_table = %2";
 
     $followupParams['activity_date_time'] = $params['followup_date'];
     $followupParams['notify_assigned_contacts'] = $params['notify_assigned_contacts'] ?? FALSE;
+
+    // A follow-up belongs to the same case as the activity it follows up.
+    if (CRM_Core_Component::isEnabled('CiviCase')) {
+      $caseId = CRM_Case_BAO_Case::getCaseIdByActivityId($activityId);
+      if ($caseId) {
+        $followupParams['case_id'] = $caseId;
+      }
+    }
     $followupActivity = self::create($followupParams);
 
     return $followupActivity;
@@ -1795,7 +1803,6 @@ INNER JOIN  civicrm_option_group grp ON (grp.id = option_group_id AND grp.name =
   protected static function getActivityParamsForDashboardFunctions($params) {
     $activityParams = [
       'is_deleted' => 0,
-      'is_current_revision' => 1,
       'is_test' => 0,
       'contact_id' => $params['contact_id'] ?? NULL,
       'activity_date_time' => $params['activity_date_time'] ?? NULL,

@@ -12,9 +12,6 @@ return [
       'values' => [
         'name' => 'Administer_Relationship_Types',
         'label' => E::ts('Administer Relationship Types'),
-        'form_values' => NULL,
-        'mapping_id' => NULL,
-        'search_custom_id' => NULL,
         'api_entity' => 'RelationshipType',
         'api_params' => [
           'version' => 4,
@@ -36,8 +33,6 @@ return [
           'join' => [],
           'having' => [],
         ],
-        'expires_date' => NULL,
-        'description' => NULL,
       ],
       'match' => ['name'],
     ],
@@ -51,11 +46,11 @@ return [
       'version' => 4,
       'values' => [
         'name' => 'Administer_Relationship_Types_Table_1',
-        'label' => E::ts('Administer Relationship Types Table 1'),
+        'label' => E::ts('Administer Relationship Types'),
         'saved_search_id.name' => 'Administer_Relationship_Types',
         'type' => 'table',
         'settings' => [
-          'actions' => TRUE,
+          'actions' => ['download'],
           'limit' => 50,
           'classes' => [
             'table',
@@ -101,13 +96,6 @@ return [
               'sortable' => TRUE,
             ],
             [
-              'type' => 'field',
-              'key' => 'is_active',
-              'label' => 'Enabled',
-              'sortable' => TRUE,
-              'editable' => TRUE,
-            ],
-            [
               'size' => 'btn-xs',
               'links' => [
                 [
@@ -119,7 +107,7 @@ return [
                   'text' => 'View',
                   'style' => 'default',
                   'path' => '',
-                  'condition' => [],
+                  'conditions' => [],
                 ],
                 [
                   'entity' => 'RelationshipType',
@@ -130,7 +118,7 @@ return [
                   'text' => 'Edit',
                   'style' => 'default',
                   'path' => '',
-                  'condition' => [],
+                  'conditions' => [],
                 ],
                 [
                   'task' => 'enable',
@@ -139,7 +127,9 @@ return [
                   'icon' => 'fa-toggle-on',
                   'text' => 'Enable',
                   'style' => 'default',
-                  'condition' => [],
+                  'conditions' => [
+                    ['is_reserved', '=', FALSE],
+                  ],
                 ],
                 [
                   'task' => 'disable',
@@ -148,7 +138,9 @@ return [
                   'icon' => 'fa-toggle-off',
                   'text' => 'Disable',
                   'style' => 'default',
-                  'condition' => [],
+                  'conditions' => [
+                    ['is_reserved', '=', FALSE],
+                  ],
                 ],
                 [
                   'entity' => 'RelationshipType',
@@ -159,7 +151,9 @@ return [
                   'text' => 'Delete',
                   'style' => 'danger',
                   'path' => '',
-                  'condition' => [],
+                  'conditions' => [
+                    ['is_reserved', '=', FALSE],
+                  ],
                 ],
               ],
               'type' => 'menu',
@@ -182,11 +176,10 @@ return [
           ],
           'draggable' => 'weight',
         ],
-        'acl_bypass' => FALSE,
       ],
       'match' => [
-        'name',
         'saved_search_id',
+        'name',
       ],
     ],
   ],

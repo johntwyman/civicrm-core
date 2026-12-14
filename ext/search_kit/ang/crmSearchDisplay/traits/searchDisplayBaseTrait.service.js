@@ -2,7 +2,7 @@
   "use strict";
 
   // Trait provides base methods and properties common to all search display types
-  angular.module('crmSearchDisplay').factory('searchDisplayBaseTrait', function($timeout, $interval, $sce, crmApi4, crmStatus) {
+  angular.module('crmSearchDisplay').factory('searchDisplayBaseTrait', function($q, $timeout, $interval, $sce, crmApi4, crmStatus) {
 
     // Return a base trait shared by all search display controllers
     // Gets mixed in using angular.extend()
@@ -64,12 +64,13 @@
         ctrl.onInitialize.forEach(callback => callback.call(ctrl, $scope, $element));
 
         // Leading edge only: run the initial search immediately but prevent subsequent launches within 300ms
-        this.getResultsPronto = CRM.utils.debounce(ctrl.runSearch, 300, {leading: true, trailing: false});
+        this.getResultsPronto = CRM.utils.debounce(() => {
+          this.getResultsSoon.cancel();
+          this.runSearch();
+        }, 300, {leading: true, trailing: false});
         // Trailing edge: schedule a search if nothing else happens for 600ms, useful for auto-searching on typing
-        this.getResultsSoon = CRM.utils.debounce(function() {
-          $scope.$apply(function() {
-            ctrl.runSearch();
-          });
+        this.getResultsSoon = CRM.utils.debounce(() => {
+          $scope.$apply(() => this.runSearch());
         }, 600);
 
         // Update totalCount variable if used.
@@ -111,7 +112,10 @@
         }
 
         // When filters are changed, trigger callbacks and refresh search (if there's no search button)
-        function onChangeFilters() {
+        function onChangeFilters(newVal, oldVal) {
+          if (newVal === oldVal) {
+            return;
+          }
           ctrl.page = 1;
           ctrl.rowCount = null;
           ctrl.onChangeFilters.forEach(callback => callback.call(ctrl));
@@ -149,9 +153,14 @@
 
         if (this.afFieldset) {
           // Add filter title to Afform
-          this.onPostRun.push(function (apiResults) {
+          this.onPostRun.push((apiResults) => {
             if (apiResults.run.labels && apiResults.run.labels.length && $scope.$parent.addTitle) {
               $scope.$parent.addTitle(apiResults.run.labels.join(' '));
+              this.addedTitle = true;
+            }
+            else if (this.addedTitle) {
+              $scope.$parent.addTitle('');
+              this.addedTitle = false;
             }
           });
         }
@@ -159,9 +168,7 @@
         // Trigger an event when the searchDisplay has completely (re-)loaded
         this.onPostRun.push(() => $element[0].dispatchEvent(new Event('load')));
 
-        // Set up watches to refresh search results when needed.
-        // Because `angular.$watch` runs immediately as well as on subsequent changes,
-        // this also kicks off the first run of the search (if there's no search button).
+        // Set up watches to refresh search results on subsequent filter or limit changes.
         function setUpWatches() {
           if (ctrl.afFieldset && !isSubsearch) {
             $scope.$watch(ctrl.afFieldset.getFilterValues, onChangeFilters, true);
@@ -172,6 +179,20 @@
           $scope.$watch('$ctrl.filters', onChangeFilters, true);
         }
 
+        let destroyed = false;
+        function startDisplay() {
+          const readyPromise = (ctrl.afFieldset && !isSubsearch) ? ctrl.afFieldset.whenReady() : $q.resolve();
+          readyPromise.then(() => {
+            if (destroyed) {
+              return;
+            }
+            setUpWatches();
+            if (!ctrl.settings.button) {
+              ctrl.getResultsPronto();
+            }
+          });
+        }
+
         // Before testing visibility, ensure the search display tag has a layout box.
         // Because `<crm-search-display-x>` is an unknown tag to browsers, some of them,
         // e.g. Safari, do not assign it a layout box, making visibility indeterminate.
@@ -180,14 +201,14 @@
         // If the search display is visible, go ahead & run it
         let checkVisibility;
         if ($element.is(':visible')) {
-          setUpWatches();
+          startDisplay();
         }
         // Wait until display is visible
         else {
           checkVisibility = $interval(() => {
             if ($element.is(':visible')) {
               $interval.cancel(checkVisibility);
-              setUpWatches();
+              startDisplay();
             }
           }, 250);
         }
@@ -210,6 +231,7 @@
         // Clean up the form handler, visibility poller and pending debounced
         // searches, which are not released by the $scope itself
         $scope.$on('$destroy', () => {
+          destroyed = true;
           if (!isSubsearch) {
             $closestForm.off('crmPopupFormSuccess crmFormSuccess', onFormSuccess);
           }
@@ -218,6 +240,10 @@
           }
           this.getResultsPronto.cancel();
           this.getResultsSoon.cancel();
+          // Drop this display's filter labels from the Afform title (e.g. when an ng-if removes it)
+          if (this.addedTitle) {
+            $scope.$parent.addTitle('');
+          }
         });
       },
 
@@ -265,6 +291,11 @@
         return this.afFieldset?.getFormName() ?? this.$element?.controller('afForm')?.getFormMeta().name ?? null;
       },
 
+      getAfformFacets() {
+        const facetFields = this.afFieldset?.getFacets();
+        return (facetFields && facetFields.length) ? facetFields : null;
+      },
+
       // Generate params for the SearchDisplay.run api
       getApiParams: function(mode) {
         const apiParams = {
@@ -304,6 +335,10 @@
         apiCalls.run = ['SearchDisplay', 'run', apiParams];
         // Run all preRun callbacks
         this.onPreRun.forEach(callback => callback.call(this, apiCalls));
+
+        // if there are facets clear existing counts - show blur
+        this.afFieldset?.setFacetCounts(null);
+
         const apiRequest = crmApi4(apiCalls);
         apiRequest.then((apiResults) => {
           if (requestId < this._runCount) {
@@ -329,6 +364,30 @@
               });
             }
           }
+          // Add any facet filter counts
+          if (this.getAfformFacets()) {
+            // If there are 0 rows and no afform filters, all facet counts are 0
+            if (this.rowCount === 0 && angular.equals({}, this.getAfformFilters())) {
+              this.afFieldset.setFacetCounts({});
+            }
+            else {
+              const params = this.getApiParams('facet_counts');
+              crmApi4('SearchDisplay', 'run', params)
+                .then((result) => {
+                  if (requestId < this._runCount || !angular.equals(params.filters, this.getFilters())) {
+                    return; // Another request started, or the filters changed, after this one
+                  }
+                  this.afFieldset.setFacetCounts(result);
+                })
+                .catch(() => {
+                  if (requestId < this._runCount) {
+                    return; // not a problem if a superceded request fails
+                  }
+                  CRM.alert(ts('Error loading option counts'), null, 'warning');
+                  this.afFieldset.setFacetCounts('?');
+                });
+            }
+          }
           // Run all postRun callbacks on success
           this.onPostRun.forEach(callback => callback.call(this, apiResults, 'success', editedRow));
         }, (error) => {
@@ -338,6 +397,7 @@
           this.results = [];
           this.rowCount = null;
           this.loading = false;
+          this.afFieldset?.setFacetCounts('?');
           // Show error message if e.g. query timed out
           this.serverError = error?.run?.error_message ?? ts('Connection error');
           // Run all postRun callbacks on error
@@ -381,6 +441,17 @@
       getSearchDisplayKey: function() {
         // note: if using the default search then this.display may be empty
         return this.display ? `${this.search}.${this.display}` : this.search;
+      },
+
+      onToggleDisclosure: function(col, event) {
+        col.hasBeenOpened = true;
+        const detailsElement = event.target.closest('details.crm-search-display-subsearch-dropdown');
+        // If we are opening a dropdown, close any others in the same search display
+        if (detailsElement && !detailsElement.open) {
+          this.$element[0]
+            .querySelectorAll('details.crm-search-display-subsearch-dropdown[open]')
+            .forEach((details) => details.open = false);
+        }
       }
 
     };

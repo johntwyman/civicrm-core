@@ -12,9 +12,6 @@ return [
       'values' => [
         'name' => 'Administer_Location_Types',
         'label' => E::ts('Administer Location Types'),
-        'form_values' => NULL,
-        'mapping_id' => NULL,
-        'search_custom_id' => NULL,
         'api_entity' => 'LocationType',
         'api_params' => [
           'version' => 4,
@@ -33,8 +30,6 @@ return [
           'join' => [],
           'having' => [],
         ],
-        'expires_date' => NULL,
-        'description' => NULL,
       ],
       'match' => ['name'],
     ],
@@ -52,7 +47,7 @@ return [
         'saved_search_id.name' => 'Administer_Location_Types',
         'type' => 'table',
         'settings' => [
-          'actions' => TRUE,
+          'actions' => ['download'],
           'limit' => 50,
           'classes' => [
             'table',
@@ -99,13 +94,6 @@ return [
             ],
             [
               'type' => 'field',
-              'key' => 'is_active',
-              'label' => 'Enabled',
-              'sortable' => TRUE,
-              'editable' => TRUE,
-            ],
-            [
-              'type' => 'field',
               'key' => 'is_default',
               'label' => 'Default',
               'sortable' => TRUE,
@@ -126,7 +114,7 @@ return [
                   'icon' => 'fa-pencil',
                   'text' => 'Edit',
                   'style' => 'default',
-                  'condition' => [],
+                  'conditions' => [],
                   'entity' => 'LocationType',
                   'action' => 'update',
                   'join' => '',
@@ -139,7 +127,9 @@ return [
                   'icon' => 'fa-toggle-on',
                   'text' => 'Enable',
                   'style' => 'default',
-                  'condition' => [],
+                  'conditions' => [
+                    ['is_reserved', '=', FALSE],
+                  ],
                 ],
                 [
                   'task' => 'disable',
@@ -148,7 +138,9 @@ return [
                   'icon' => 'fa-toggle-off',
                   'text' => 'Disable',
                   'style' => 'default',
-                  'condition' => [],
+                  'conditions' => [
+                    ['is_reserved', '=', FALSE],
+                  ],
                 ],
                 [
                   'entity' => 'LocationType',
@@ -159,7 +151,9 @@ return [
                   'text' => 'Delete',
                   'style' => 'danger',
                   'path' => '',
-                  'condition' => ['is_reserved', '=', FALSE],
+                  'conditions' => [
+                    ['is_reserved', '=', FALSE],
+                  ],
                 ],
               ],
               'type' => 'menu',
@@ -181,11 +175,10 @@ return [
             ['disabled', 'is_active', '=', FALSE],
           ],
         ],
-        'acl_bypass' => FALSE,
       ],
       'match' => [
-        'name',
         'saved_search_id',
+        'name',
       ],
     ],
   ],

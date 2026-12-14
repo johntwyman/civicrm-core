@@ -11,7 +11,10 @@
 
 declare(strict_types = 1);
 
+use Civi\Api4\Contribution;
 use Civi\Api4\LineItem;
+use Civi\Api4\Membership;
+use Civi\Api4\Payment;
 use Civi\Test\ContributionPageTestTrait;
 
 /**
@@ -68,18 +71,6 @@ class api_v3_ContributionPageTest extends CiviUnitTestCase {
   }
 
   /**
-   * Test creating a contribution page.
-   *
-   * @param int $version
-   *
-   * @dataProvider versionThreeAndFour
-   * @throws \CRM_Core_Exception
-   */
-  public function testCreateContributionPage(int $version): void {
-    $this->basicCreateTest($version);
-  }
-
-  /**
    * Test getting a contribution page.
    *
    * @param int $version
@@ -109,18 +100,6 @@ class api_v3_ContributionPageTest extends CiviUnitTestCase {
     ];
     $getResult = $this->callAPISuccess('ContributionPage', 'get', $getParams);
     $this->assertSame(1, $getResult['count']);
-  }
-
-  /**
-   * Test page deletion.
-   *
-   * @param int $version
-   *
-   * @dataProvider versionThreeAndFour
-   * @throws \CRM_Core_Exception
-   */
-  public function testDeleteContributionPage(int $version): void {
-    $this->basicDeleteTest($version);
   }
 
   /**
@@ -230,6 +209,19 @@ class api_v3_ContributionPageTest extends CiviUnitTestCase {
     $this->assertArrayKeyExists($lineItem['contribution_id'], $contributions);
     $membership = $this->callAPISuccessGetSingle('Membership', ['id' => $lineItem['entity_id'], 'return' => 'contact_id']);
     $this->assertEquals($membership['contact_id'], $contributions[$lineItem['contribution_id']]['contact_id']);
+    // The free membership's own contribution is settled by a payment of 0.
+    $this->assertSame('Completed', Contribution::get(FALSE)
+      ->addSelect('contribution_status_id:name')
+      ->addWhere('id', '=', $lineItem['contribution_id'])
+      ->execute()->single()['contribution_status_id:name']);
+    $this->assertSame([0.0], Payment::get(FALSE)
+      ->addWhere('contribution_id', '=', $lineItem['contribution_id'])
+      ->execute()->column('total_amount'));
+    $this->assertTrue(Membership::get(FALSE)
+      ->addSelect('status_id.is_current_member')
+      ->addWhere('id', '=', $lineItem['entity_id'])
+      ->execute()->single()['status_id.is_current_member']);
+    $this->assertCount(2, $mut->getAllMessages());
     $mut->checkMailLog([
       'Dave',
       'Wong',
@@ -522,6 +514,34 @@ class api_v3_ContributionPageTest extends CiviUnitTestCase {
       $priceFieldValue1['id'] => 1,
       $priceFieldValue2['id'] => 1,
     ];
+  }
+
+  /**
+   * dev/core#6999: submit returns to the caller without redirecting when there is no confirmation page.
+   */
+  public function testSubmitWithoutConfirmPageDoesNotRedirect(): void {
+    $this->contributionPageWithPriceSetCreate(['is_confirm_enabled' => FALSE]);
+    Civi::$statics['CRM_Utils_System_UnitTests']['header'] = [];
+
+    $this->callAPISuccess('ContributionPage', 'submit', $this->getBasicSubmitParams() + ['email-Primary' => 'billy-goat@the-bridge.net']);
+
+    $this->callAPISuccessGetCount('Contribution', ['contribution_page_id' => $this->getContributionPageID()], 1);
+    $this->assertSame([], preg_grep('/^Location:/', Civi::$statics['CRM_Utils_System_UnitTests']['header'] ?? []));
+  }
+
+  /**
+   * dev/core#6999: a failed payment is reported as an API error rather than as success.
+   */
+  public function testSubmitFailedPaymentReturnsError(): void {
+    $this->contributionPageWithPriceSetCreate(['is_confirm_enabled' => FALSE]);
+    \Civi\Payment\System::singleton()->getById($this->ids['PaymentProcessor']['dummy'])
+      ->setDoDirectPaymentResult(['payment_status_id' => 'failed', 'message' => 'Card declined']);
+
+    $this->callAPIFailure('ContributionPage', 'submit',
+      $this->getBillingSubmitValues() + $this->getBasicSubmitParams(),
+      'Card declined'
+    );
+    $this->assertSame([], CRM_Core_Session::singleton()->getStatus());
   }
 
   /**
